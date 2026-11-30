@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { io } from 'socket.io-client';
 import { API, authHeader, phones, newPhone, verify } from './helpers';
 import { LEGAL_VERSION } from '../src/core/content/legalDocuments';
 
@@ -34,7 +35,9 @@ test('male messages to AI debit configured coins; AI replies are short and free;
   expect(stateAfter.user.coinBalance).toBe(expectedBalance);
   expect(stateAfter.messageDebits.length - stateBefore.messageDebits.length).toBe(1);
   expect(stateAfter.messageDebits.at(-1).amountCoins).toBe(cost);
-  expect((await (await request.get(`${API}/__test/state/${aiPhone}`)).json()).user.coinBalance).toBe(0);
+  const companionAfter = (await (await request.get(`${API}/__test/state/${aiPhone}`)).json()).user;
+  expect(companionAfter.coinBalance).toBe(0);
+  expect(new Date(companionAfter.aiPresenceActiveUntil).getTime() - new Date(companionAfter.aiLastUserMessageAt).getTime()).toBe(300000);
 });
 
 test('insufficient coins reject AI messages without charging or sending', async ({ request }) => {
@@ -58,4 +61,41 @@ test('insufficient coins reject AI messages without charging or sending', async 
   expect(state.messageDebits).toHaveLength(0);
   const after = await (await request.get(`${API}/api/chat/chats/${chatId}/messages`, { headers })).json();
   expect(after.data.messages).toHaveLength(before.data.messages.length);
+});
+
+test('AI availability precedes its reply, survives status lookup, and ends after male inactivity', async ({ request }) => {
+  const account = await verify(request, phones.male);
+  const headers = authHeader(account.token);
+  const ai = (await (await request.get(`${API}/__test/state/${aiPhone}`)).json()).user;
+  const humanBefore = (await (await request.get(`${API}/__test/state/${phones.female}`)).json()).user.isOnline;
+  await request.post(`${API}/__test/ai-idle/${ai._id}`);
+  const socket = io(API, { auth: { token: account.token }, transports: ['websocket'], autoConnect: false, reconnection: false });
+  try {
+    await new Promise<void>((resolve, reject) => { socket.once('connect', () => resolve()); socket.once('connect_error', reject); socket.connect(); });
+    const events: string[] = [];
+    socket.on('user:online', data => { if (data.userId === ai._id) events.push('available'); });
+    socket.on('message:new', data => { if (data.message?.senderId?._id === ai._id) events.push('reply'); });
+    const chat = await (await request.post(`${API}/api/chat/chats`, { headers, data: { otherUserId: ai._id } })).json();
+    const sent = await request.post(`${API}/api/chat/messages`, { headers, data: { chatId: chat.data.chat._id, content: 'How was your day?' } });
+    expect(sent.status()).toBe(201);
+    await expect.poll(() => events, { timeout: 15000 }).toContain('reply');
+    expect(events.indexOf('available')).toBeLessThan(events.indexOf('reply'));
+    const status = await new Promise<any>(resolve => { socket.once('user:status:response', resolve); socket.emit('user:status:request', { targetUserId: ai._id }); });
+    expect(status).toMatchObject({ isOnline: true, isAiCompanion: true });
+    const idle = await (await request.post(`${API}/__test/ai-idle/${ai._id}`)).json();
+    expect(idle.user.isOnline).toBe(false);
+    expect((await (await request.get(`${API}/__test/state/${phones.female}`)).json()).user.isOnline).toBe(humanBefore);
+  } finally { socket.disconnect(); }
+});
+
+test('idle AI companions cycle availability without changing real users', async ({ request }) => {
+  const ai = (await (await request.get(`${API}/__test/state/${aiPhone}`)).json()).user;
+  const humanBefore = (await (await request.get(`${API}/__test/state/${phones.female}`)).json()).user.isOnline;
+  await request.post(`${API}/__test/ai-idle/${ai._id}`);
+  const available = await (await request.post(`${API}/__test/ai-cycle/${ai._id}`)).json();
+  expect(available.user.isOnline).toBe(true);
+  const away = await (await request.post(`${API}/__test/ai-cycle/${ai._id}`)).json();
+  expect(away.user.isOnline).toBe(false);
+  expect(new Date(away.user.aiPresenceNextAt).getTime()).toBeGreaterThan(Date.now());
+  expect((await (await request.get(`${API}/__test/state/${phones.female}`)).json()).user.isOnline).toBe(humanBefore);
 });

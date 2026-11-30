@@ -54,7 +54,7 @@ const startServer = async () => {
     // This ensures no user is left "stuck" as online if the server crashed
     try {
       const User = (await import('./models/User.js')).default;
-      await User.updateMany({}, { isOnline: false, socketId: null });
+      await User.updateMany({ isAiCompanion: { $ne: true } }, { isOnline: false, socketId: null });
       logger.info('✅ Reset all users online status for consistency');
 
       // ONE-TIME: Synchronize blockedBy for existing data (if not already synced)

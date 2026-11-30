@@ -178,12 +178,13 @@ export const setupChatHandlers = (io) => {
                         lastSeen: new Date()
                     });
                 } else {
-                    const user = await User.findById(targetUserId).select('isOnline lastSeen').lean();
+                    const user = await User.findById(targetUserId).select('isOnline lastSeen isAiCompanion').lean();
                     socket.emit('user:status:response', {
                         userId: targetUserId,
                         // The in-memory socket registry is authoritative within
                         // this process. A stale DB flag must not report online.
-                        isOnline: false,
+                        isOnline: user?.isAiCompanion ? !!user.isOnline : false,
+                        isAiCompanion: !!user?.isAiCompanion,
                         lastSeen: user?.lastSeen || new Date()
                     });
                 }

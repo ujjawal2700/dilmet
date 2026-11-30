@@ -18,6 +18,7 @@ import chatNotificationService from '../notification/chatNotification.service.js
 import { generateText, isAnyAiConfigured } from './geminiClient.js';
 import { getConversationStyle, styleForLevel, buildSystemInstruction, cleanGeneratedReply, formatChatReply } from './conversationStyle.js';
 import smartReplyEngine from './smartReplyEngine.js';
+import aiAvailability from './aiAvailabilityService.js';
 
 const HISTORY_LIMIT = 20;
 const OPENER_MIN_GAP_MS = 2 * 60 * 60 * 1000; // at most one opener every 2 hours per user
@@ -35,6 +36,7 @@ const OPENER_LANGUAGES = ['hinglish', 'hinglish', 'hindi', 'english'];
 
 let ioInstance = null;
 const openersInFlight = new Set();
+const replyTimers = new Map();
 
 const startOfToday = () => {
     const d = new Date();
@@ -82,6 +84,7 @@ const generateSafeMessage = async ({ systemInstruction, prompt, companion, perso
 class AiCompanionService {
     setIO(io) {
         ioInstance = io;
+        aiAvailability.setIO(io);
     }
 
     async isEnabled() {
@@ -93,6 +96,8 @@ class AiCompanionService {
      * Store a message from the companion, update the chat and notify the user.
      */
     async _deliverMessage({ chat, companion, user, content, kind }) {
+        // Availability is published before the message event, including openers.
+        await aiAvailability.markAvailable(companion._id);
         const message = await Message.create({
             chatId: chat._id,
             senderId: companion._id,
@@ -261,38 +266,42 @@ class AiCompanionService {
             const envMin = process.env.AI_REPLY_DELAY_MIN_SECONDS !== undefined ? Number(process.env.AI_REPLY_DELAY_MIN_SECONDS) : null;
             const envMax = process.env.AI_REPLY_DELAY_MAX_SECONDS !== undefined ? Number(process.env.AI_REPLY_DELAY_MAX_SECONDS) : null;
 
-            // Default quick reply speed for testing & snappy conversation: 1 to 3 seconds
-            let minSec = envMin ?? persona.replyDelayMinSeconds ?? aiSettings.replyDelayMinSeconds ?? 1;
-            let maxSec = envMax ?? persona.replyDelayMaxSeconds ?? aiSettings.replyDelayMaxSeconds ?? 3;
-
-            // Clamp legacy high defaults (> 5s min / > 6s max) so users never wait minutes during testing
-            if (envMin === null && persona.replyDelayMinSeconds == null && minSec > 5) {
-                minSec = 1;
-            }
-            if (envMax === null && persona.replyDelayMaxSeconds == null && maxSec > 6) {
-                maxSec = 3;
-            }
+            const availability = await aiAvailability.noteUserMessage(companionId);
+            if (!availability) return;
+            const finiteDelay = (value, fallback) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : fallback;
+            let minSec = finiteDelay(envMin ?? persona.replyDelayMinSeconds ?? aiSettings.replyDelayMinSeconds, 1);
+            let maxSec = finiteDelay(envMax ?? persona.replyDelayMaxSeconds ?? aiSettings.replyDelayMaxSeconds, 3);
+            // Preserve the existing short cadence once available. The separate
+            // away-to-available delay is always honoured and never fast-forwarded.
+            if (envMin === null && persona.replyDelayMinSeconds == null && minSec > 5) minSec = 1;
+            if (envMax === null && persona.replyDelayMaxSeconds == null && maxSec > 6) maxSec = 3;
             maxSec = Math.max(minSec, maxSec);
+            const runAt = availability.available
+                ? new Date(Date.now() + randomBetween(minSec, maxSec) * 1000)
+                : new Date(availability.runAt);
 
-            const delaySec = randomBetween(minSec, maxSec);
-            const runAt = new Date(Date.now() + delaySec * 1000);
-
-            await AiReplyJob.findOneAndUpdate(
+            const queued = await AiReplyJob.findOneAndUpdate(
                 { chatId, status: 'pending' },
-                { 
+                {
                     $setOnInsert: { chatId, status: 'pending' },
-                    $set: { companionId, userId, runAt }
+                    $min: { runAt },
+                    $set: { companionId, userId },
                 },
-                { upsert: true }
+                { upsert: true, new: true }
             );
-
-            // Proactively trigger reply processing when timer expires (no need to wait for next scheduler poll)
-            const delayMs = Math.max(300, Math.round(delaySec * 1000));
-            setTimeout(() => {
-                this.processDueReplies().catch((err) => {
-                    logger.error(`[AI] Error in proactive reply processing: ${err.message}`);
-                });
-            }, delayMs);
+            // Do not push a pending reply back each time the user sends a line.
+            const key = String(chatId);
+            const dueAt = new Date(queued.runAt).getTime();
+            const existingTimer = replyTimers.get(key);
+            if (!existingTimer || dueAt < existingTimer.dueAt) {
+                if (existingTimer) clearTimeout(existingTimer.timer);
+                const timer = setTimeout(() => {
+                    replyTimers.delete(key);
+                    this.processDueReplies().catch(err => logger.error(`[AI] Reply processing: ${err.message}`));
+                }, Math.max(0, dueAt - Date.now()));
+                timer.unref?.();
+                replyTimers.set(key, { timer, dueAt });
+            }
         } catch (error) {
             // Duplicate key = another request created the pending job first; that's fine
             if (error.code !== 11000) {
@@ -435,6 +444,7 @@ class AiCompanionService {
         content = formatChatReply(content, style);
         if (!content || !validateMessageContent(content).isValid) throw new Error('Generation failed or was filtered');
 
+        await aiAvailability.markAvailable(companion._id);
         // Emit typing indicator 1 second before delivering message for realism
         if (ioInstance) {
             try {

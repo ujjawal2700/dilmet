@@ -1106,7 +1106,7 @@ export const ChatWindowPage = () => {
               </h1>
               <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-4 tracking-tight">
                 Dil Mate User •{" "}
-                {chatInfo.otherUser.isOnline ? "Active Now" : "Offline"}
+                {isAiChat ? (chatInfo.otherUser.isOnline ? "AI available" : "AI away") : chatInfo.otherUser.isOnline ? "Active Now" : "Offline"}
               </p>
 
               {/* Stats row like Instagram */}

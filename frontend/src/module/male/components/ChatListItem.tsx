@@ -116,7 +116,7 @@ export const ChatListItem = ({ chat, onClick, showIntimacy = false }: ChatListIt
         {chat.isOnline && (
           <span
             className="absolute -bottom-0.5 -right-0.5 size-3.5 rounded-full bg-emerald-500 border-2 border-white shadow-xs ring-1 ring-emerald-400/40 z-10"
-            title="Online"
+            title={chat.isAiCompanion ? "AI available" : "Online"}
           />
         )}
 

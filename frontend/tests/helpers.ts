@@ -20,6 +20,7 @@ export async function loginPage(page: Page, request: APIRequestContext, role: ke
     localStorage.setItem('dil_mate_auth_timestamp', String(Date.now()));
     localStorage.setItem('dil_mate_user', JSON.stringify(user));
   }, { token: result.token, user: result.data.user });
+  return result;
 }
 export async function phoneFirst(page: Page, request: APIRequestContext, phone: string) {
   await page.goto('/login');

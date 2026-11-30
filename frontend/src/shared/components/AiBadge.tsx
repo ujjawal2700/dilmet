@@ -1,7 +1,7 @@
 import { MaterialSymbol } from './MaterialSymbol';
 
-/** Set VITE_SHOW_AI_LABELS=true to show AI companion badges and notices again */
-export const SHOW_AI_LABELS = import.meta.env.VITE_SHOW_AI_LABELS === 'true';
+/** AI availability and paid AI conversations must remain clearly identified. */
+export const SHOW_AI_LABELS = true;
 
 interface AiBadgeProps {
   /** 'compact' shows "AI", 'full' shows "AI Companion" */

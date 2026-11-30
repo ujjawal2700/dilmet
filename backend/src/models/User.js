@@ -66,6 +66,11 @@ const userSchema = new mongoose.Schema(
       default: false,
       index: true,
     },
+    // Availability of a labelled AI companion, independent of human sockets.
+    aiPresenceActiveUntil: Date,
+    aiPresenceNextAt: Date,
+    aiPresenceWakeAt: Date,
+    aiLastUserMessageAt: Date,
     // Male preference: whether AI companions appear in discovery and send openers
     showAiCompanions: {
       type: Boolean,
@@ -346,6 +351,7 @@ userSchema.index({ blockedUsers: 1 });
 userSchema.index({ 'profile.location.coordinates': '2dsphere' });
 userSchema.index({ role: 1, approvalStatus: 1, isActive: 1, isDeleted: 1 });
 userSchema.index({ isOnline: 1, lastSeen: -1 });
+userSchema.index({ isAiCompanion: 1, aiPresenceNextAt: 1 });
 userSchema.index({ coinBalance: -1 });
 // Comprehensive indexes for discovery performance (Role -> Status -> Flags -> Sort)
 userSchema.index({ role: 1, approvalStatus: 1, isActive: 1, isDeleted: 1, isBlocked: 1, isOnline: -1, lastSeen: -1 }); // 'All' and 'Online'

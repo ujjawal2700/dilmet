@@ -354,7 +354,7 @@ export const UserProfilePage = () => {
                     {profile.isOnline && (
                       <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
                          <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse shadow-[0_0_5px_rgba(16,185,129,0.5)]" />
-                         <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600">Online</span>
+                         <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600">{profile.isAiCompanion ? 'AI available' : 'Online'}</span>
                       </div>
                     )}
                     {profile.distance && (

@@ -15,6 +15,7 @@ Object.assign(process.env, {
     CLOUDINARY_CLOUD_NAME: 'test', CLOUDINARY_API_KEY: 'test', CLOUDINARY_API_SECRET: 'test',
     FIREBASE_SERVICE_ACCOUNT_PATH: '', FIREBASE_SERVICE_ACCOUNT: '', SMS_HUB_API_KEY: '',
     OPENAI_API_KEY: '', GROQ_API_KEY: '', GEMINI_API_KEY: '',
+    AI_AWAY_REPLY_MIN_SECONDS: '0', AI_AWAY_REPLY_MAX_SECONDS: '0',
 });
 const portProbe = net.createServer();
 portProbe.listen(0, '127.0.0.1');
@@ -63,6 +64,7 @@ try {
     await import('../src/models/index.js');
     const { default: express } = await import('../node_modules/express/index.js');
     const testApp = express();
+    testApp.use(express.json());
     const { default: User } = await import('../src/models/User.js');
     const { default: Otp } = await import('../src/models/Otp.js');
     const { default: PendingSignup } = await import('../src/models/PendingSignup.js');
@@ -90,6 +92,24 @@ try {
         const user = await User.findOne({ phoneNumber: req.params.phone }).select('+legalConsent').lean();
         const pending = await PendingSignup.exists({ phoneNumber: req.params.phone });
         res.json({ user, pending: !!pending, messageDebits: user ? await Transaction.find({ userId: user._id, type: 'message_spent' }).lean() : [], bonuses: user ? await Transaction.countDocuments({ userId: user._id, type: 'bonus' }) : 0 });
+    });
+    testApp.post('/__test/ai-idle/:id', async (req, res) => {
+        const { default: availability } = await import('../src/services/ai/aiAvailabilityService.js');
+        await User.updateOne({ _id: req.params.id, isAiCompanion: true }, {
+            $set: { isOnline: true, aiLastUserMessageAt: new Date(Date.now() - 5 * 60 * 1000), aiPresenceActiveUntil: new Date(Date.now() - 1) },
+            $unset: { aiPresenceWakeAt: 1 },
+        });
+        await availability.tick();
+        res.json({ user: await User.findById(req.params.id).lean() });
+    });
+    testApp.post('/__test/ai-cycle/:id', async (req, res) => {
+        const { default: availability } = await import('../src/services/ai/aiAvailabilityService.js');
+        await User.updateOne({ _id: req.params.id, isAiCompanion: true }, {
+            $set: { aiPresenceNextAt: new Date(Date.now() - 1) },
+            $unset: { aiLastUserMessageAt: 1, aiPresenceActiveUntil: 1, aiPresenceWakeAt: 1 },
+        });
+        await availability.tick();
+        res.json({ user: await User.findById(req.params.id).lean() });
     });
     testApp.use(app);
     server = http.createServer(testApp);

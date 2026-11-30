@@ -42,7 +42,7 @@ export const ProfileCard = ({ profile, onChatClick, onProfileClick }: ProfileCar
         <div className="absolute top-3 right-3">
           <div className="flex items-center gap-1 rounded-full bg-green-500/90 backdrop-blur-sm px-2 py-1 shadow-sm">
             <span className="text-[10px] font-bold text-white uppercase tracking-wider">
-              Online
+              {profile.isAiCompanion ? 'AI available' : 'Online'}
             </span>
           </div>
         </div>
