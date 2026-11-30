@@ -46,9 +46,9 @@ export const AdminLoginPage = () => {
             try {
                 // Normalize phone number (handles +91, 91, or 10-digit input)
                 const normalizedPhone = normalizePhoneNumber(formData.phone);
-                await loginWithOtp(normalizedPhone);
+                const result = await loginWithOtp(normalizedPhone);
                 navigate('/otp-verification', {
-                    state: { mode: 'login', phoneNumber: normalizedPhone }
+                    state: { mode: 'login', phoneNumber: normalizedPhone, mockOtpEnabled: result.mockOtpEnabled, mockOtpCode: result.mockOtpCode }
                 });
             } catch (err: any) {
                 setApiError(err.message || 'Login request failed. Ensure you are an admin.');

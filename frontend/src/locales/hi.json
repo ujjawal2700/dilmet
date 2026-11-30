@@ -648,5 +648,8 @@
   "Terms & Conditions": "नियम और शर्तें",
   "and": "और",
   "Please accept the Privacy Policy and Terms & Conditions": "कृपया गोपनीयता नीति और नियम व शर्तें स्वीकार करें",
-  "Unable to complete signup. Please try again.": "साइन अप पूरा नहीं हो सका। कृपया दोबारा कोशिश करें।"
+  "Unable to complete signup. Please try again.": "साइन अप पूरा नहीं हो सका। कृपया दोबारा कोशिश करें।",
+  "Mock OTP enabled": "मॉक OTP चालू है",
+  "Use this test code to log in:": "लॉग इन करने के लिए यह टेस्ट कोड डालें:",
+  "Enter the test code for": "इस नंबर के लिए टेस्ट कोड डालें"
 }

@@ -47,7 +47,11 @@ export const requestLoginOtp = async (phoneNumber) => {
         await Otp.deleteOne({ phoneNumber: normalizedPhone, type: 'login', otp }).catch(() => {});
         throw error;
     }
-    return { message: mockOtpEnabled ? 'Test OTP is ready. Enter the configured test code.' : 'OTP sent successfully' };
+    return {
+        message: mockOtpEnabled ? 'Test OTP is ready. Enter the configured test code.' : 'OTP sent successfully',
+        mockOtpEnabled,
+        ...(mockOtpEnabled ? { mockOtpCode: otp } : {}),
+    };
 };
 
 export const requestSignupOtp = ({ phoneNumber }) => requestLoginOtp(phoneNumber);

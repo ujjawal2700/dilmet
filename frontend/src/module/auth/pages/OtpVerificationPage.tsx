@@ -16,6 +16,8 @@ import { clearAuth } from "../../../core/utils/auth";
 interface LocationState {
   mode: "login" | "signup";
   phoneNumber: string;
+  mockOtpEnabled?: boolean;
+  mockOtpCode?: string;
 }
 
 export const OtpVerificationPage = () => {
@@ -24,6 +26,8 @@ export const OtpVerificationPage = () => {
   const location = useLocation();
   const { login } = useAuth();
   const state = location.state as LocationState;
+
+  const [mockOtp, setMockOtp] = useState({ enabled: state?.mockOtpEnabled === true, code: state?.mockOtpCode });
 
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [timer, setTimer] = useState(60);
@@ -69,8 +73,9 @@ export const OtpVerificationPage = () => {
     setIsLoading(true);
     setError(null);
     try {
-      await loginWithOtp(state.phoneNumber);
-
+      const result = await loginWithOtp(state.phoneNumber);
+      setMockOtp({ enabled: result.mockOtpEnabled === true, code: result.mockOtpCode });
+      navigate(location.pathname, { replace: true, state: { ...state, mockOtpEnabled: result.mockOtpEnabled, mockOtpCode: result.mockOtpCode } });
       setTimer(60);
     } catch (err: any) {
       setError(err.response?.data?.message || "Failed to resend OTP");
@@ -163,7 +168,7 @@ export const OtpVerificationPage = () => {
               {t("verifyYourPhone")}
             </h2>
             <p className="text-gray-500 text-sm font-medium">
-              {t("enterOTPSentTo")}{" "}
+              {t(mockOtp.enabled ? "Enter the test code for" : "enterOTPSentTo")}{" "}
               <span className="text-pink-600 font-black">
                 +91{" "}
                 {state?.phoneNumber?.startsWith("91")
@@ -172,6 +177,15 @@ export const OtpVerificationPage = () => {
               </span>
             </p>
           </div>
+          {mockOtp.enabled && mockOtp.code && (
+            <div role="status" className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-center text-amber-900">
+              <p className="text-sm font-bold">{t("Mock OTP enabled")}</p>
+              <p className="mt-1 text-sm">
+                {t("Use this test code to log in:")}{" "}
+                <strong className="font-mono text-lg tracking-widest">{mockOtp.code}</strong>
+              </p>
+            </div>
+          )}
           <form className="space-y-10" onSubmit={handleVerify}>
             <div className="flex flex-col items-center">
               <label className="block text-sm font-bold text-gray-500 uppercase tracking-widest mb-6">

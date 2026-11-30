@@ -628,5 +628,8 @@
   "Terms & Conditions": "Terms & Conditions",
   "and": "and",
   "Please accept the Privacy Policy and Terms & Conditions": "Please accept the Privacy Policy and Terms & Conditions",
-  "Unable to complete signup. Please try again.": "Unable to complete signup. Please try again."
+  "Unable to complete signup. Please try again.": "Unable to complete signup. Please try again.",
+  "Mock OTP enabled": "Mock OTP enabled",
+  "Use this test code to log in:": "Use this test code to log in:",
+  "Enter the test code for": "Enter the test code for"
 }

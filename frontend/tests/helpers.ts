@@ -27,8 +27,17 @@ export async function phoneFirst(page: Page, request: APIRequestContext, phone: 
   const cookieChoice = page.getByRole('button', { name: 'Essential only', exact: true });
   if (await cookieChoice.isVisible()) await cookieChoice.click();
   await page.locator('#phone').fill(phone.slice(-10));
+  const issued = page.waitForResponse(response => response.url().endsWith('/auth/login-request') && response.request().method() === 'POST');
   await page.getByRole('button', { name: /^Continue/ }).click();
+  const mode = await (await issued).json();
   await expect(page).toHaveURL(/otp-verification/);
+  if (mode.mockOtpEnabled) {
+    await expect(page.getByRole('status')).toContainText('Mock OTP enabled');
+    await expect(page.getByRole('status')).toContainText(mode.mockOtpCode);
+  } else {
+    expect(mode.mockOtpCode).toBeUndefined();
+    await expect(page.getByText('Mock OTP enabled', { exact: true })).toHaveCount(0);
+  }
   const { otp } = await (await request.get(`${API}/__test/otp/${phone}`)).json();
   for (const [i, digit] of [...otp].entries()) await page.locator(`#otp-${i}`).fill(digit as string);
   await page.locator('button[type="submit"]').click();

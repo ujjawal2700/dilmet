@@ -13,7 +13,7 @@ export const requestLoginOtp = async (req, res, next) => {
 
         res.status(200).json({
             status: 'success',
-            message: result.message
+            ...result
         });
     } catch (error) {
         next(error);
@@ -40,7 +40,7 @@ export const requestSignupOtp = async (req, res, next) => {
 
         res.status(200).json({
             status: 'success',
-            message: result.message
+            ...result
         });
     } catch (error) {
         next(error);

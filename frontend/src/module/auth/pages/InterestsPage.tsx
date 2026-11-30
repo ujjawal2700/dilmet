@@ -209,6 +209,8 @@ export const InterestsPage = () => {
         navigate('/otp-verification', {
           state: {
             mode: 'signup',
+            mockOtpEnabled: response.mockOtpEnabled,
+            mockOtpCode: response.mockOtpCode,
             phoneNumber: onboardingData.signup.phone
           }
         });

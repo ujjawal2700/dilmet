@@ -35,7 +35,9 @@ beforeEach(() => {
 
 describe('phone-first authentication', () => {
     test('sends OTP for an unknown phone and normalizes it', async () => {
-        await auth.requestLoginOtp('9876543210');
+        const response = await auth.requestLoginOtp('9876543210');
+        expect(response.mockOtpEnabled).toBe(false);
+        expect(response).not.toHaveProperty('mockOtpCode');
         expect(sms.sendOTP).toHaveBeenCalledWith(phone, expect.stringMatching(/^\d{6}$/));
         expect(User.create).not.toHaveBeenCalled();
     });
@@ -124,7 +126,8 @@ describe('environment controlled mock OTP', () => {
         process.env.NODE_ENV = 'production';
         process.env.MOCK_OTP_ENABLED = 'true';
         process.env.MOCK_OTP_CODE = '654321';
-        await auth.requestLoginOtp(phone);
+        const response = await auth.requestLoginOtp(phone);
+        expect(response).toMatchObject({ mockOtpEnabled: true, mockOtpCode: '654321' });
         expect(Otp.findOneAndUpdate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ otp: '654321', isMock: true }), expect.anything());
         const result = await auth.verifyLoginOtp(phone, '654321');
         expect(result.onboardingRequired).toBe(true);

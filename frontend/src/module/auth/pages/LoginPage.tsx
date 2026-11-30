@@ -61,10 +61,12 @@ export const LoginPage = () => {
       setApiError(null);
       try {
         const normalizedPhone = normalizePhoneNumber(formData.phone);
-        await loginWithOtp(normalizedPhone);
+        const result = await loginWithOtp(normalizedPhone);
         navigate("/otp-verification", {
           state: {
             mode: "login",
+            mockOtpEnabled: result.mockOtpEnabled,
+            mockOtpCode: result.mockOtpCode,
             phoneNumber: normalizedPhone,
             from: (location.state as any)?.from,
           },
