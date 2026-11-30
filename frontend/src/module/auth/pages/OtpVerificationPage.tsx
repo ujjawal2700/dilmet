@@ -36,14 +36,6 @@ export const OtpVerificationPage = () => {
       return;
     }
 
-    // OTP AUTO-BYPASS FOR TEST NUMBERS
-    const bypassNumbers = ["911234567899", "911234567895"];
-    if (bypassNumbers.includes(state.phoneNumber)) {
-      console.log("🛡️ Bypass number detected, auto-filling OTP...");
-      setOtp(["1", "2", "3", "4", "5", "6"]);
-      return;
-    }
-
     const interval = setInterval(() => {
       setTimer((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
@@ -144,23 +136,6 @@ export const OtpVerificationPage = () => {
     }
   };
 
-  // Auto-verify effect for bypass numbers
-  useEffect(() => {
-    const bypassNumbers = ["911234567899", "911234567895"];
-    if (
-      state?.phoneNumber &&
-      bypassNumbers.includes(state.phoneNumber) &&
-      !isLoading &&
-      !error
-    ) {
-      console.log("⚡ Auto-verifying for bypass number");
-      const bypassTimeout = setTimeout(() => {
-        const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
-        handleVerify(fakeEvent);
-      }, 500);
-      return () => clearTimeout(bypassTimeout);
-    }
-  }, [state?.phoneNumber, isLoading, error]);
 
   return (
     <div className="relative min-h-screen flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 overflow-hidden">

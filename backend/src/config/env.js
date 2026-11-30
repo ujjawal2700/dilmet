@@ -28,6 +28,12 @@ const requiredEnvVars = [
  * Validate environment variables
  */
 export const validateEnv = () => {
+  if (process.env.MOCK_OTP_ENABLED !== undefined && !['true', 'false'].includes(process.env.MOCK_OTP_ENABLED)) {
+    throw new Error('MOCK_OTP_ENABLED must be true or false');
+  }
+  if (process.env.MOCK_OTP_ENABLED === 'true' && !/^\d{6}$/.test(process.env.MOCK_OTP_CODE || '123456')) {
+    throw new Error('MOCK_OTP_CODE must contain exactly six digits');
+  }
   const missing = requiredEnvVars.filter((key) => !process.env[key]);
 
   if (missing.length > 0) {
@@ -82,7 +88,13 @@ export const getEnvConfig = () => {
     firebaseMessagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID,
     firebaseAppId: process.env.FIREBASE_APP_ID,
     firebaseVapidKey: process.env.FIREBASE_VAPID_KEY,
+    // Explicit opt-in for test OTPs, including in production.
+    mockOtpEnabled: process.env.MOCK_OTP_ENABLED === 'true',
+    mockOtpCode: process.env.MOCK_OTP_CODE || '123456',
     // SMS Hub Config
+    smsHubRoute: process.env.SMS_HUB_ROUTE || '1',
+    smsHubAppName: process.env.SMS_HUB_APP_NAME || 'HETNAZ',
+    smsHubOtpMessage: process.env.SMS_HUB_OTP_MESSAGE || 'Welcome to the {appName} powered by SMSINDIAHUB. Your OTP for registration is {otp}',
     smsHubApiKey: process.env.SMS_HUB_API_KEY,
     smsHubSenderId: process.env.SMS_HUB_SENDER_ID,
     smsHubEntityId: process.env.SMS_HUB_ENTITY_ID,

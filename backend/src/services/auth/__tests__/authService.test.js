@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 
 process.env.JWT_SECRET = 'local-auth-regression-tests-only';
 const User = { findOne: jest.fn(), create: jest.fn(), deleteOne: jest.fn() };
-const Otp = { findOneAndUpdate: jest.fn(), findOneAndDelete: jest.fn() };
+const Otp = { deleteOne: jest.fn().mockResolvedValue({}), findOneAndUpdate: jest.fn(), findOneAndDelete: jest.fn() };
 const PendingSignup = { findOneAndUpdate: jest.fn(), findOneAndDelete: jest.fn() };
 const Transaction = { create: jest.fn() };
 const session = { startTransaction: jest.fn(), commitTransaction: jest.fn(), abortTransaction: jest.fn(), endSession: jest.fn() };
@@ -24,6 +24,7 @@ const phone = '919876543210';
 const onboardingToken = () => jwt.sign({ phoneNumber: phone, purpose: 'onboarding' }, process.env.JWT_SECRET, { expiresIn: '30m' });
 
 beforeEach(() => {
+    process.env.MOCK_OTP_ENABLED = 'false';
     jest.clearAllMocks();
     User.findOne.mockResolvedValue(null);
     Otp.findOneAndDelete.mockResolvedValue({ _id: 'otp' });
@@ -115,5 +116,30 @@ describe('signup completion', () => {
     test('age boundary uses the full date of birth', () => {
         expect(validateSignupDetails({ ...details, dateOfBirth: '2008-11-30' }, new Date('2026-11-30')).age).toBe(18);
         expect(() => validateSignupDetails({ ...details, dateOfBirth: '2008-12-01' }, new Date('2026-11-30'))).toThrow();
+    });
+});
+
+describe('environment controlled mock OTP', () => {
+    test('production mock mode stores the configured code', async () => {
+        process.env.NODE_ENV = 'production';
+        process.env.MOCK_OTP_ENABLED = 'true';
+        process.env.MOCK_OTP_CODE = '654321';
+        await auth.requestLoginOtp(phone);
+        expect(Otp.findOneAndUpdate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ otp: '654321', isMock: true }), expect.anything());
+        const result = await auth.verifyLoginOtp(phone, '654321');
+        expect(result.onboardingRequired).toBe(true);
+        expect(Otp.findOneAndDelete).toHaveBeenCalledWith(expect.objectContaining({ otp: '654321', isMock: true }));
+        await expect(auth.verifyLoginOtp(phone, '123456')).rejects.toThrow('Invalid or expired OTP');
+    });
+    test('real mode never uses a hardcoded development/admin bypass', async () => {
+        process.env.NODE_ENV = 'development';
+        Otp.findOneAndDelete.mockResolvedValue(null);
+        await expect(auth.verifyLoginOtp(phone, '123456')).rejects.toThrow('Invalid or expired OTP');
+        expect(Otp.findOneAndDelete).toHaveBeenCalledWith(expect.objectContaining({ otp: '123456', isMock: { $ne: true } }));
+    });
+    test('SMS failure removes the pending request and returns an error', async () => {
+        sms.sendOTP.mockRejectedValueOnce(new Error('delivery unavailable'));
+        await expect(auth.requestLoginOtp(phone)).rejects.toThrow('delivery unavailable');
+        expect(Otp.deleteOne).toHaveBeenCalledWith(expect.objectContaining({ phoneNumber: phone, type: 'login' }));
     });
 });

@@ -620,17 +620,10 @@ export const deleteTask = async (req, res, next) => {
 import User from '../../models/User.js';
 import Otp from '../../models/Otp.js';
 import * as smsService from '../../services/sms/smsHubService.js';
+import { generateOtp } from '../../utils/otp.js';
+import { getEnvConfig } from '../../config/env.js';
 import { normalizePhoneNumber } from '../../utils/phoneNumber.js';
 import AppSettings from '../../models/AppSettings.js';
-
-// Helper to generate numeric OTP
-const generateNumericOtp = (length = 6) => {
-    let otp = '';
-    for (let i = 0; i < length; i++) {
-        otp += Math.floor(Math.random() * 10).toString();
-    }
-    return otp;
-};
 
 /**
  * Get admin profile (phone number and masked secret)
@@ -670,13 +663,14 @@ export const requestAdminOtp = async (req, res, next) => {
         }
 
         const normalizedPhone = normalizePhoneNumber(phoneNumber);
-        const otp = generateNumericOtp(6);
+        const otp = generateOtp();
 
         // Save OTP with action type
         await Otp.findOneAndUpdate(
             { phoneNumber: normalizedPhone, type: 'admin_profile' },
             {
                 otp,
+                isMock: getEnvConfig().mockOtpEnabled,
                 expiresAt: new Date(Date.now() + 10 * 60 * 1000),
                 action // 'add_phone' or 'change_secret'
             },
@@ -684,8 +678,12 @@ export const requestAdminOtp = async (req, res, next) => {
         );
 
         // Send via SMS provider
-        await smsService.sendOTP(normalizedPhone, otp);
-        console.log(`[ADMIN-OTP] Phone: ${normalizedPhone}, Code: ${otp}, Action: ${action}`);
+        try {
+            await smsService.sendOTP(normalizedPhone, otp);
+        } catch (error) {
+            await Otp.deleteOne({ phoneNumber: normalizedPhone, type: 'admin_profile', otp, action }).catch(() => {});
+            throw error;
+        }
 
         res.status(200).json({
             status: 'success',
@@ -716,6 +714,8 @@ export const updateAdminPhone = async (req, res, next) => {
         const otpRecord = await Otp.findOne({
             phoneNumber: normalizedPhone,
             type: 'admin_profile',
+            isMock: getEnvConfig().mockOtpEnabled ? true : { $ne: true },
+            expiresAt: { $gt: new Date() },
             action: 'add_phone',
             otp
         });
@@ -795,6 +795,8 @@ export const updateAdminSecret = async (req, res, next) => {
         const otpRecord = await Otp.findOne({
             phoneNumber: normalizedPhone,
             type: 'admin_profile',
+            isMock: getEnvConfig().mockOtpEnabled ? true : { $ne: true },
+            expiresAt: { $gt: new Date() },
             action: 'change_secret',
             otp
         });

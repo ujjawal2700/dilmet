@@ -78,6 +78,12 @@ export class ValidationError extends AppError {
 /**
  * Internal Server Error (500)
  */
+export class ServiceUnavailableError extends AppError {
+  constructor(message = 'Service temporarily unavailable') {
+    super(message, 503);
+  }
+}
+
 export class InternalServerError extends AppError {
   constructor(message = 'Internal server error') {
     super(message, 500, false);
@@ -108,7 +114,7 @@ export const errorHandler = (err, req, res, next) => {
   }
 
   // Send error response
-  if (process.env.NODE_ENV === 'production' && err.statusCode >= 500) {
+  if (process.env.NODE_ENV === 'production' && err.statusCode >= 500 && !err.isOperational) {
     // Don't leak error details in production
     res.status(err.statusCode).json({
       status: 'error',

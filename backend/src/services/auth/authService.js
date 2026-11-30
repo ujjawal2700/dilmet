@@ -5,7 +5,7 @@
  */
 
 import jwt from 'jsonwebtoken';
-import { randomInt } from 'node:crypto';
+import { generateOtp } from '../../utils/otp.js';
 import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '../../config/legal.js';
 import User from '../../models/User.js';
 import { getEnvConfig } from '../../config/env.js';
@@ -31,19 +31,23 @@ import Otp from '../../models/Otp.js';
 import { normalizePhoneNumber } from '../../utils/phoneNumber.js';
 import * as smsService from '../sms/smsHubService.js';
 
-const generateNumericOtp = () => randomInt(0, 1000000).toString().padStart(6, '0');
-
 // Both entry points use the same phone-first authentication flow.
 export const requestLoginOtp = async (phoneNumber) => {
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
-    const otp = generateNumericOtp();
+    const otp = generateOtp();
+    const { mockOtpEnabled } = getEnvConfig();
     await Otp.findOneAndUpdate(
         { phoneNumber: normalizedPhone, type: 'login' },
-        { otp, expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
+        { otp, isMock: mockOtpEnabled, expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
         { upsert: true, new: true }
     );
-    await smsService.sendOTP(normalizedPhone, otp);
-    return { message: 'OTP sent successfully' };
+    try {
+        await smsService.sendOTP(normalizedPhone, otp);
+    } catch (error) {
+        await Otp.deleteOne({ phoneNumber: normalizedPhone, type: 'login', otp }).catch(() => {});
+        throw error;
+    }
+    return { message: mockOtpEnabled ? 'Test OTP is ready. Enter the configured test code.' : 'OTP sent successfully' };
 };
 
 export const requestSignupOtp = ({ phoneNumber }) => requestLoginOtp(phoneNumber);
@@ -51,11 +55,14 @@ export const requestSignupOtp = ({ phoneNumber }) => requestLoginOtp(phoneNumber
 export const verifyLoginOtp = async (phoneNumber, otpCode) => {
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
     const user = await User.findOne({ phoneNumber: normalizedPhone, isDeleted: false });
-    const settings = await AppSettings.getSettings();
-    const isBypass = (process.env.NODE_ENV !== 'production' && String(otpCode) === '123456') ||
-        (user?.role === 'admin' && String(otpCode) === settings.adminSecret);
-    const query = { phoneNumber: normalizedPhone, type: 'login', expiresAt: { $gt: new Date() } };
-    if (!isBypass) query.otp = String(otpCode);
+    const { mockOtpEnabled, mockOtpCode } = getEnvConfig();
+    if (!/^\d{6}$/.test(String(otpCode || '')) || (mockOtpEnabled && String(otpCode) !== mockOtpCode)) {
+        throw new BadRequestError('Invalid or expired OTP');
+    }
+    const query = {
+        phoneNumber: normalizedPhone, type: 'login', otp: String(otpCode),
+        isMock: mockOtpEnabled ? true : { $ne: true }, expiresAt: { $gt: new Date() },
+    };
     // Consume atomically: an OTP can only be verified once, even in parallel requests.
     const otpRecord = await Otp.findOneAndDelete(query);
     if (!otpRecord) throw new BadRequestError('Invalid or expired OTP');

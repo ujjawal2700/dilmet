@@ -11,7 +11,7 @@ import { once } from 'node:events';
 const directory = await mkdtemp(path.join(tmpdir(), 'hetnaz-tests-'));
 process.chdir(directory);
 Object.assign(process.env, {
-    NODE_ENV: 'test', JWT_SECRET: 'hetnaz-local-tests-only', FRONTEND_URL: 'http://127.0.0.1:4174',
+    NODE_ENV: process.env.TEST_NODE_ENV || 'test', JWT_SECRET: 'hetnaz-local-tests-only', FRONTEND_URL: 'http://127.0.0.1:4174',
     CLOUDINARY_CLOUD_NAME: 'test', CLOUDINARY_API_KEY: 'test', CLOUDINARY_API_SECRET: 'test',
     FIREBASE_SERVICE_ACCOUNT_PATH: '', FIREBASE_SERVICE_ACCOUNT: '', SMS_HUB_API_KEY: '',
     OPENAI_API_KEY: '', GROQ_API_KEY: '', GEMINI_API_KEY: '',
@@ -54,6 +54,8 @@ try {
     await client.db('admin').command({ replSetInitiate: { _id: 'hetnaz_test', members: [{ _id: 0, host: `127.0.0.1:${mongoPort}` }] } });
     await client.close();
     await mongoose.connect(`${uri}/hetnaz_test?replicaSet=hetnaz_test`, { serverSelectionTimeoutMS: 15000 });
+    process.env.MONGODB_URI = `${uri}/hetnaz_test?replicaSet=hetnaz_test`;
+    process.env.PORT = process.env.TEST_API_PORT || '5107';
     // Only the SMS boundary is replaced; HTTP routes, auth, services, MongoDB,
     // transactions, and middleware all execute their real implementations.
     register(new URL('./sms-loader.mjs', import.meta.url));

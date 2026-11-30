@@ -9,11 +9,13 @@ import axios from 'axios';
 
 describe('Exhaustive API Route & Endpoint Security Coverage', () => {
     beforeAll(() => {
+        process.env.MOCK_OTP_ENABLED = 'false';
+        Object.assign(process.env, { SMS_HUB_API_KEY: 'test', SMS_HUB_SENDER_ID: 'TXTSMS', SMS_HUB_ENTITY_ID: 'test-entity', SMS_HUB_OTP_TEMPLATE_ID: 'test-template' });
         jest.spyOn(User, 'findOne').mockImplementation(() => Promise.resolve(null));
         jest.spyOn(Otp, 'findOne').mockImplementation(() => Promise.resolve(null));
         jest.spyOn(Otp, 'findOneAndDelete').mockResolvedValue(null);
         jest.spyOn(AppSettings, 'getSettings').mockResolvedValue({ adminSecret: 'test-secret' });
-        jest.spyOn(axios, 'get').mockResolvedValue({ data: { success: true } });
+        jest.spyOn(axios, 'get').mockResolvedValue({ data: { ErrorCode: '000', JobId: 'test-job' } });
         jest.spyOn(Otp, 'findOneAndUpdate').mockImplementation(() => Promise.resolve(null));
         jest.spyOn(CoinPlan, 'find').mockImplementation(() => ({
             sort: () => Promise.resolve([]),

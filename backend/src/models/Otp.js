@@ -19,9 +19,11 @@ const otpSchema = new mongoose.Schema(
         },
         type: {
             type: String,
-            enum: ['login', 'signup'],
+            enum: ['login', 'signup', 'admin_profile'],
             required: true,
         },
+        action: { type: String, enum: ['add_phone', 'change_secret'] },
+        isMock: { type: Boolean, default: false },
         // For signup, we store the pending user data here
         signupData: {
             type: mongoose.Schema.Types.Mixed,
