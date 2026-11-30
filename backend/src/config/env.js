@@ -93,8 +93,8 @@ export const getEnvConfig = () => {
     mockOtpCode: process.env.MOCK_OTP_CODE || '123456',
     // SMS Hub Config
     smsHubRoute: process.env.SMS_HUB_ROUTE || '1',
-    smsHubAppName: process.env.SMS_HUB_APP_NAME || 'HETNAZ',
-    smsHubOtpMessage: process.env.SMS_HUB_OTP_MESSAGE || 'Welcome to the {appName} powered by SMSINDIAHUB. Your OTP for registration is {otp}',
+    smsHubAppName: process.env.SMS_HUB_APP_NAME || 'Dilmet',
+    smsHubOtpMessage: process.env.SMS_HUB_OTP_MESSAGE || 'Welcome to the {appName} powered by Appzeto.Your OTP for registration is {otp}.BGADEC',
     smsHubApiKey: process.env.SMS_HUB_API_KEY,
     smsHubSenderId: process.env.SMS_HUB_SENDER_ID,
     smsHubEntityId: process.env.SMS_HUB_ENTITY_ID,

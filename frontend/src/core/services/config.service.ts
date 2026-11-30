@@ -79,7 +79,7 @@ class ConfigService {
             if (!this.config) {
                 return {
                     general: {
-                        platformName: 'HETNAZ',
+                        platformName: 'Dilmet',
                         supportEmail: 'support@hetnaz.com',
                         supportPhone: '',
                         maintenanceMode: false,
