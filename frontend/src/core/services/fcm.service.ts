@@ -5,51 +5,89 @@
 
 import { initializeApp } from 'firebase/app';
 import { getMessaging, getToken, onMessage } from 'firebase/messaging';
+import { API_URL } from '../api/apiUrl';
 
-console.log('[FCM] 🚀 Initializing Firebase Cloud Messaging module...');
-
-// Firebase configuration from environment variables
-const firebaseConfig = {
-    apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-    appId: import.meta.env.VITE_FIREBASE_APP_ID,
+let messaging: ReturnType<typeof getMessaging> | undefined;
+type FirebaseRuntimeConfig = {
+    apiKey: string;
+    authDomain: string;
+    projectId: string;
+    storageBucket: string;
+    messagingSenderId: string;
+    appId: string;
+    vapidKey: string;
 };
 
-console.log('[FCM] 📋 Firebase Config Loaded:', {
-    projectId: firebaseConfig.projectId || '❌ MISSING',
-    messagingSenderId: firebaseConfig.messagingSenderId || '❌ MISSING',
-    appId: firebaseConfig.appId ? '✅ Present' : '❌ MISSING',
-    fullConfig: firebaseConfig
-});
+const FCM_TOKEN_KEY = 'dil_mate_fcm_token';
+const FCM_TOKEN_USER_KEY = 'dil_mate_fcm_token_user';
 
-// VAPID Public Key for FCM
-const VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY;
-console.log('[FCM] 🔑 VAPID Key:', VAPID_KEY ? '✅ Present' : '❌ MISSING');
+/**
+ * Service worker URL shared by main.tsx and FCM. Both must register the exact
+ * same URL, otherwise each registration replaces the other's worker.
+ */
+export const getServiceWorkerUrl = (): string =>
+    `/sw.js?apiBaseUrl=${encodeURIComponent(API_URL.replace(/\/api$/, ''))}`;
 
-let app: ReturnType<typeof initializeApp> | undefined;
-let messaging: ReturnType<typeof getMessaging> | undefined;
+/** FCM token last saved for this device (localStorage) */
+export const getStoredFCMToken = (): { token: string | null; userId: string | null } => {
+    try {
+        return {
+            token: localStorage.getItem(FCM_TOKEN_KEY),
+            userId: localStorage.getItem(FCM_TOKEN_USER_KEY),
+        };
+    } catch {
+        return { token: null, userId: null };
+    }
+};
 
-try {
-    // Initialize Firebase
-    console.log('[FCM] 🔧 Initializing Firebase app...');
-    app = initializeApp(firebaseConfig);
-    console.log('[FCM] ✅ Firebase app initialized successfully');
+export const setStoredFCMToken = (token: string, userId: string): void => {
+    try {
+        localStorage.setItem(FCM_TOKEN_KEY, token);
+        localStorage.setItem(FCM_TOKEN_USER_KEY, userId);
+    } catch {
+        // Storage unavailable (private mode) - backend copy is the source of truth
+    }
+};
 
-    // Initialize Firebase Cloud Messaging
-    console.log('[FCM] 🔧 Getting Firebase Messaging instance...');
-    messaging = getMessaging(app);
-    console.log('[FCM] ✅ Firebase Messaging initialized successfully');
-} catch (error) {
-    console.error('[FCM] ❌ Firebase initialization error:', error);
-    console.error('[FCM] ❌ Error details:', {
-        message: (error as Error).message,
-        code: (error as { code?: string }).code,
-        stack: (error as Error).stack
-    });
-}
+let runtimeConfigPromise: Promise<FirebaseRuntimeConfig | null> | null = null;
+const getRuntimeConfig = () => {
+    if (!runtimeConfigPromise) {
+        runtimeConfigPromise = fetch(`${API_URL.replace(/\/api$/, '')}/api/public-config`)
+            .then(async (response) => {
+                if (!response.ok) return null;
+                const config = (await response.json())?.data?.firebase as FirebaseRuntimeConfig | undefined;
+                return config?.apiKey && config?.vapidKey ? config : null;
+            })
+            .catch(() => null)
+            .then((config) => {
+                // Don't cache a failure forever - allow a retry later
+                if (!config) runtimeConfigPromise = null;
+                return config;
+            });
+    }
+    return runtimeConfigPromise;
+};
+
+const getMessagingClient = async () => {
+    if (messaging) return messaging;
+    const config = await getRuntimeConfig();
+    if (!config) return null;
+    try {
+        const app = initializeApp({
+            apiKey: config.apiKey,
+            authDomain: config.authDomain,
+            projectId: config.projectId,
+            storageBucket: config.storageBucket,
+            messagingSenderId: config.messagingSenderId,
+            appId: config.appId,
+        });
+        messaging = getMessaging(app);
+        return messaging;
+    } catch (error) {
+        console.error('[FCM] Firebase messaging initialization failed:', (error as Error).message);
+        return null;
+    }
+};
 
 /**
  * Request notification permission from the user
@@ -101,22 +139,15 @@ export const requestNotificationPermission = async () => {
  * @param {string} userId - User ID to associate with the token
  * @returns {Promise<string|null>} FCM token or null if failed
  */
-export const getFCMToken = async (userId: string): Promise<string | null> => {
-    console.log('[FCM] 🎟️ === GETTING FCM TOKEN ===');
-    console.log('[FCM] 👤 User ID:', userId);
-
-    if (!messaging) {
-        console.error('[FCM] ❌ Messaging not initialized. Cannot get token.');
-        return null;
-    }
-
-    if (!VAPID_KEY) {
-        console.error('[FCM] ❌ VAPID key is missing. Cannot get token.');
+export const getFCMToken = async (): Promise<string | null> => {
+    if (!('serviceWorker' in navigator)) {
+        console.warn('[FCM] ⚠️ Service workers not supported');
         return null;
     }
 
     try {
-        // Request permission first
+        // Request permission first, before any network await, so a user gesture
+        // that triggered this call is still active (required by Safari/iOS).
         console.log('[FCM] 1️⃣ Requesting notification permission...');
         const permission = await requestNotificationPermission();
 
@@ -125,21 +156,18 @@ export const getFCMToken = async (userId: string): Promise<string | null> => {
             return null;
         }
 
-        console.log('[FCM] 2️⃣ Getting FCM token from Firebase...');
-        console.log('[FCM] 📋 VAPID Key:', VAPID_KEY.substring(0, 20) + '...');
-
-        const token = await getToken(messaging, { vapidKey: VAPID_KEY });
-
-        if (token) {
-            console.log('[FCM] ✅ FCM Token received successfully!');
-            console.log('[FCM] 🎟️ Token (first 30 chars):', token.substring(0, 30) + '...');
-            console.log('[FCM] 📏 Token length:', token.length);
-            console.log('[FCM] 🎟️ Full Token:', token);
-            return token;
-        } else {
-            console.warn('[FCM] ⚠️ No token received from Firebase');
+        const client = await getMessagingClient();
+        const config = await getRuntimeConfig();
+        if (!client || !config) {
+            console.warn('[FCM] ⚠️ Firebase config unavailable from /api/public-config');
             return null;
         }
+
+        const serviceWorkerRegistration = await navigator.serviceWorker.register(getServiceWorkerUrl());
+        return await getToken(client, {
+            vapidKey: config.vapidKey,
+            serviceWorkerRegistration,
+        });
     } catch (error) {
         console.error('[FCM] ❌ Error getting FCM token:', error);
         console.error('[FCM] ❌ Error details:', {
@@ -159,22 +187,9 @@ export const getFCMToken = async (userId: string): Promise<string | null> => {
  * @returns {Promise<boolean>} Success status
  */
 export const saveFCMTokenToBackend = async (token: string, apiCall: { post: (url: string, data: object) => Promise<{ data: { status: string } }> }): Promise<boolean> => {
-    console.log('[FCM] 💾 === SAVING TOKEN TO BACKEND ===');
-    console.log('[FCM] 🎟️ Token to save:', token.substring(0, 30) + '...');
-
     try {
-        console.log('[FCM] 📤 Sending POST request to /api/fcm/register...');
-        const response = await apiCall.post('/fcm/register', { fcmToken: token });
-
-        console.log('[FCM] 📥 Backend response:', response.data);
-
-        if (response.data.status === 'success') {
-            console.log('[FCM] ✅ Token saved to backend successfully!');
-            return true;
-        } else {
-            console.warn('[FCM] ⚠️ Unexpected response from backend:', response.data);
-            return false;
-        }
+        const response = await apiCall.post('/fcm/register', { fcmToken: token, platform: 'web' });
+        return response.data.status === 'success';
     } catch (error) {
         console.error('[FCM] ❌ Error saving token to backend:', error);
         console.error('[FCM] ❌ Error response:', (error as { response?: { data?: unknown } }).response?.data);
@@ -188,28 +203,9 @@ export const saveFCMTokenToBackend = async (token: string, apiCall: { post: (url
  * @param {Function} callback - Callback to handle the message
  */
 export const onForegroundMessage = (callback: (payload: { notification?: { title?: string; body?: string }; data?: Record<string, string> }) => void): void => {
-    console.log('[FCM] 👂 Setting up foreground message listener...');
-
-    if (!messaging) {
-        console.error('[FCM] ❌ Messaging not initialized. Cannot listen for messages.');
-        return;
-    }
-
-    onMessage(messaging, (payload) => {
-        console.log('[FCM] 📨 === FOREGROUND MESSAGE RECEIVED ===');
-        console.log('[FCM] 📦 Full payload:', payload);
-        console.log('[FCM] 📋 Notification:', payload.notification);
-        console.log('[FCM] 📋 Data:', payload.data);
-
-        if (payload.notification) {
-            console.log('[FCM] 📢 Title:', payload.notification.title);
-            console.log('[FCM] 📝 Body:', payload.notification.body);
-        }
-
-        callback(payload);
+    void getMessagingClient().then((client) => {
+        if (client) onMessage(client, callback);
     });
-
-    console.log('[FCM] ✅ Foreground message listener registered');
 };
 
 /**
@@ -247,6 +243,9 @@ export const showNotification = (title: string, options: NotificationOptions = {
 };
 
 export default {
+    getServiceWorkerUrl,
+    getStoredFCMToken,
+    setStoredFCMToken,
     requestNotificationPermission,
     getFCMToken,
     saveFCMTokenToBackend,

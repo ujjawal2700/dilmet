@@ -10,6 +10,7 @@ import {
   ActivityCounter,
 } from "../../../shared/components/auth/AuthLayoutComponents";
 
+import { LEGAL_VERSION } from "../../../core/content/legalDocuments";
 import { API_URL } from "../../../core/api/apiUrl";
 
 interface OnboardingFormData {
@@ -187,7 +188,7 @@ export const SignupPage = () => {
 
       const response = await axios.post(
         `${API_URL}/auth/signup-complete`,
-        { ...payload, acceptedLegal: formData.acceptedLegal },
+        { ...payload, acceptedLegal: formData.acceptedLegal, termsVersion: LEGAL_VERSION, privacyVersion: LEGAL_VERSION },
         { headers: { Authorization: `Bearer ${onboarding?.onboardingToken}` } },
       );
       login(response.data.token, response.data.data.user);

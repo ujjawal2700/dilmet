@@ -17,6 +17,7 @@ import { ImageModal } from "../../../shared/components/ImageModal";
 import type { Message, Chat } from "../types/female.types";
 import { ChatSkeletonLoader } from "../../male/components/ChatSkeletonLoader";
 import { validateMessageContent } from "../../../core/utils/contentModeration";
+import { mergeChatMessages } from "../../../core/utils/chatMessages";
 
 export const ChatWindowPage = () => {
   const { chatId } = useParams<{ chatId: string }>();
@@ -42,8 +43,12 @@ export const ChatWindowPage = () => {
   }, []);
 
   useEffect(() => {
+    if (!chatId) return;
+
+    // Join socket room immediately so no real-time events are missed during fetch
+    socketService.joinChat(chatId);
+
     const fetchData = async () => {
-      if (!chatId) return;
       setIsLoading(true);
       try {
         const [chatData, messagesData, profileData] = await Promise.all([
@@ -52,15 +57,21 @@ export const ChatWindowPage = () => {
           userService.getMyProfile(),
         ]);
         setChatInfo(chatData);
-        setMessages(messagesData.messages);
+        setMessages((current) =>
+          mergeChatMessages(messagesData.messages || [], current),
+        );
+
+        // Request real-time user status
+        const targetUserId =
+          chatData?.userId || (chatData as any)?.otherUser?._id;
+        if (targetUserId) {
+          socketService.requestUserStatus(targetUserId);
+        }
 
         // Sync balance to global state if needed
         if (profileData.coins !== undefined) {
           updateBalance(profileData.coins);
         }
-
-        // Join socket
-        socketService.joinChat(chatId);
       } catch (err) {
         console.error("Failed to fetch chat data:", err);
       } finally {
@@ -71,7 +82,7 @@ export const ChatWindowPage = () => {
     fetchData();
 
     return () => {
-      if (chatId) socketService.leaveChat(chatId);
+      socketService.leaveChat(chatId);
     };
   }, [chatId, updateBalance]);
 
@@ -83,9 +94,47 @@ export const ChatWindowPage = () => {
   useEffect(() => {
     if (!chatId) return;
 
+    const syncMissedMessages = async () => {
+      try {
+        const data = await chatService.getChatMessages(chatId);
+        setMessages((current) =>
+          mergeChatMessages(data.messages || [], current),
+        );
+      } catch {
+        // Preserve the visible conversation and let reconnect retry normally.
+      }
+    };
+
+    const addMessageDeduped = (prev: Message[], incoming: any): Message[] => {
+      const id = incoming._id;
+      if (id && prev.some((m: any) => String(m._id) === String(id)))
+        return prev;
+
+      const incomingSender =
+        typeof incoming.senderId === "object"
+          ? incoming.senderId?._id || incoming.senderId?.id
+          : incoming.senderId;
+      if (String(incomingSender) === String(user?.id)) {
+        const optimistic = prev.find(
+          (message: any) =>
+            String(message._id || "").startsWith("temp_") &&
+            message.content === incoming.content &&
+            message.messageType === incoming.messageType,
+        );
+        if (optimistic) {
+          return prev.map((message: any) =>
+            message._id === (optimistic as any)._id ? incoming : message,
+          );
+        }
+      }
+      return [...prev, incoming];
+    };
+
     const handleNewMessage = (data: { chatId: string; message: any }) => {
-      if (data.chatId === chatId) {
-        setMessages((prev) => [...prev, data.message]);
+      if (String(data.chatId) === String(chatId)) {
+        setMessages(
+          (prev) => addMessageDeduped(prev as any, data.message) as any,
+        );
         scrollToBottom();
       }
     };
@@ -100,12 +149,71 @@ export const ChatWindowPage = () => {
       }
     };
 
+    const handleUserOnline = (data: { userId: string }) => {
+      setChatInfo((prev) => {
+        if (!prev) return prev;
+        const prevAny = prev as any;
+        const otherId = String(prevAny.userId || prevAny.otherUser?._id || prevAny.otherUser?.id || "");
+        if (otherId && String(data.userId) === otherId) {
+          return {
+            ...prev,
+            isOnline: true,
+            ...(prevAny.otherUser ? { otherUser: { ...prevAny.otherUser, isOnline: true } } : {}),
+          };
+        }
+        return prev;
+      });
+    };
+
+    const handleUserOffline = (data: { userId: string; lastSeen?: string }) => {
+      setChatInfo((prev) => {
+        if (!prev) return prev;
+        const prevAny = prev as any;
+        const otherId = String(prevAny.userId || prevAny.otherUser?._id || prevAny.otherUser?.id || "");
+        if (otherId && String(data.userId) === otherId) {
+          return {
+            ...prev,
+            isOnline: false,
+            ...(prevAny.otherUser ? { otherUser: { ...prevAny.otherUser, isOnline: false } } : {}),
+          };
+        }
+        return prev;
+      });
+    };
+
+    const handleUserStatusResponse = (data: {
+      userId: string;
+      isOnline: boolean;
+    }) => {
+      setChatInfo((prev) => {
+        if (!prev) return prev;
+        const prevAny = prev as any;
+        const otherId = String(prevAny.userId || prevAny.otherUser?._id || prevAny.otherUser?.id || "");
+        if (otherId && String(data.userId) === otherId) {
+          return {
+            ...prev,
+            isOnline: data.isOnline,
+            ...(prevAny.otherUser ? { otherUser: { ...prevAny.otherUser, isOnline: data.isOnline } } : {}),
+          };
+        }
+        return prev;
+      });
+    };
+
     socketService.on("message:new", handleNewMessage);
+    socketService.on("connect", syncMissedMessages);
     socketService.on("chat:typing", handleTyping);
+    socketService.on("user:online", handleUserOnline);
+    socketService.on("user:offline", handleUserOffline);
+    socketService.on("user:status:response", handleUserStatusResponse);
 
     return () => {
       socketService.off("message:new", handleNewMessage);
+      socketService.off("connect", syncMissedMessages);
       socketService.off("chat:typing", handleTyping);
+      socketService.off("user:online", handleUserOnline);
+      socketService.off("user:offline", handleUserOffline);
+      socketService.off("user:status:response", handleUserStatusResponse);
     };
   }, [chatId, user?.id, scrollToBottom]);
 
@@ -127,13 +235,40 @@ export const ChatWindowPage = () => {
       return;
     }
 
+    const optimisticId = `temp_${Date.now()}`;
+    const optimisticMessage = {
+      _id: optimisticId,
+      chatId,
+      senderId: user?.id || "",
+      content: content.trim(),
+      messageType: "text",
+      status: "sending",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    } as any;
+
+    setMessages((prev) => [...prev, optimisticMessage]);
     setIsSending(true);
     try {
-      const response = await chatService.sendMessage(chatId, content);
-      setMessages((prev: Message[]) => [...prev, response.message]);
+      const response = await chatService.sendMessage(chatId, content.trim());
+      setMessages((prev: Message[]) => {
+        if (prev.some((message: any) => message._id === response.message._id)) {
+          return prev.filter((message: any) => message._id !== optimisticId);
+        }
+        return prev.map((message: any) =>
+          message._id === optimisticId ? response.message : message,
+        );
+      });
       if (response.newBalance !== undefined) updateBalance(response.newBalance);
     } catch (err) {
       console.error("Failed to send message:", err);
+      setMessages((prev: Message[]) =>
+        prev.map((message: any) =>
+          message._id === optimisticId
+            ? { ...message, status: "failed" }
+            : message,
+        ),
+      );
     } finally {
       setIsSending(false);
     }
@@ -262,7 +397,7 @@ export const ChatWindowPage = () => {
               />
             </h1>
             <p className="text-[10px] font-black uppercase tracking-[0.2em] text-pink-500/80 mb-8 px-4">
-              {chatInfo.isOnline ? "Active Now" : "Recently Active"}
+              {chatInfo.isOnline ? "Active Now" : "Offline"}
             </p>
 
             {/* Centerpiece Stats - Light Mode Cards */}
@@ -315,7 +450,7 @@ export const ChatWindowPage = () => {
                 return (
                   <GiftMessageBubble
                     key={msg._id || index}
-                    gifts={msg.metadata?.gifts || []}
+                    gifts={msg.metadata?.gifts || (msg as any).gifts || []}
                     note={msg.content}
                     timestamp={new Date(msg.createdAt)}
                     senderName={isMine ? t("you") || "You" : chatInfo.userName}
@@ -334,12 +469,16 @@ export const ChatWindowPage = () => {
                   message={
                     {
                       ...msg,
+                      type:
+                        msg.messageType ||
+                        msg.type ||
+                        (msg.attachments?.length ? "image" : "text"),
                       isSent: isMine,
                       senderAvatar: isMine
                         ? user?.avatarUrl
                         : chatInfo.userAvatar,
-                      timestamp: new Date(msg.createdAt),
-                      readStatus: msg.readStatus || "sent",
+                      timestamp: new Date(msg.createdAt || Date.now()),
+                      readStatus: msg.readStatus || msg.status || "sent",
                     } as any
                   }
                 />

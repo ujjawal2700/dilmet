@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { normalizePhoneNumber, isValidIndianPhoneNumber, formatPhoneNumber, getDigitsOnly } from '../src/core/utils/phoneNumber.ts';
 import { getISTDateKey, getISTDayStart, msUntilNextISTMidnight, formatCountdown } from '../src/core/utils/dayBoundary.ts';

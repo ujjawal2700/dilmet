@@ -52,7 +52,11 @@ export const verifySignupOtp = verifyLoginOtp;
 export const completeSignup = async (req, res, next) => {
     try {
         const token = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
-        const user = await authService.completeSignup(token, req.body, req.app.get('io'));
-        res.status(201).json({ status: 'success', token: authService.generateToken(user._id, user.role), data: { user } });
+        const user = await authService.completeSignup(token, req.body, req.app.get('io'), {
+            ipAddress: req.ip, userAgent: req.get('user-agent') || '',
+        });
+        const safeUser = user.toObject();
+        delete safeUser.legalConsent;
+        res.status(201).json({ status: 'success', token: authService.generateToken(user._id, user.role), data: { user: safeUser } });
     } catch (error) { next(error); }
 };

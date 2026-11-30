@@ -1,3 +1,4 @@
+import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '../../config/legal.js';
 import { BadRequestError } from '../../utils/errors.js';
 
 export const validateSignupDetails = (data, today = new Date()) => {
@@ -5,6 +6,9 @@ export const validateSignupDetails = (data, today = new Date()) => {
     if (typeof name !== 'string' || !name.trim()) throw new BadRequestError('Full name is required');
     if (!['male', 'female'].includes(role)) throw new BadRequestError('Please select your gender');
     if (acceptedLegal !== true) throw new BadRequestError('Please accept the Privacy Policy and Terms & Conditions');
+    if (data.termsVersion !== CURRENT_TERMS_VERSION || data.privacyVersion !== CURRENT_PRIVACY_VERSION) {
+        throw new BadRequestError('Our legal terms have changed. Please review and accept the current versions.');
+    }
     if (typeof dateOfBirth !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) {
         throw new BadRequestError('A valid date of birth is required');
     }

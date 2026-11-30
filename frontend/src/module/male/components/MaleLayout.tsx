@@ -25,7 +25,7 @@ export const MaleLayout: React.FC = () => {
     isChatWindow || isProfileView || isBuyCoins || isEditProfile || isReferral || isSupportTicket;
 
   return (
-    <div className="min-h-screen relative w-full bg-background-light">
+    <div className={`min-h-screen relative w-full bg-background-light ${!hideBottomNav ? 'mobile-content-with-nav lg:pb-0' : ''}`}>
       <Suspense fallback={<PageSkeletonLoader />}>
         <Outlet />
       </Suspense>

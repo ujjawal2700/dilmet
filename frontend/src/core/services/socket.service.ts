@@ -2,23 +2,49 @@
  * Socket Service - Socket.IO Client for Real-time Chat
  * @purpose: Manage Socket.IO connection and real-time events
  * 
- * Includes heartbeat mechanism:
- * - Sends 'heartbeat' event every 30s to confirm connection
- * - Server marks user offline if no heartbeat for 60s
+ * Socket.IO's transport heartbeat owns connection liveness. Desired rooms and
+ * the active presence request are replayed after every reconnect.
  */
 
 import { io, Socket } from 'socket.io-client';
+import { API_URL } from '../api/apiUrl';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:5000';
+const getSocketUrl = (): string => {
+    // 1. If explicit socket URL is set
+    let url = (import.meta.env.VITE_SOCKET_URL || '').trim();
 
-// Heartbeat interval in ms
-const HEARTBEAT_INTERVAL = 30000; // 30 seconds
+    // 2. In browser production, if on HTTPS or domain, default directly to same-origin so Nginx handles /socket.io/ proxy
+    if (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+        if (!url || url.includes('localhost') || url.includes('127.0.0.1') || url.includes(':5001')) {
+            return window.location.origin;
+        }
+    }
+
+    if (!url) {
+        url = API_URL.replace(/\/api\/?$/, '').trim();
+    }
+
+    if (
+        typeof window !== 'undefined' &&
+        window.location.hostname &&
+        window.location.hostname !== 'localhost' &&
+        window.location.hostname !== '127.0.0.1' &&
+        (url.includes('localhost') || url.includes('127.0.0.1'))
+    ) {
+        url = url.replace(/localhost|127\.0\.0\.1/g, window.location.hostname);
+    }
+    if (typeof window !== 'undefined' && window.location.protocol === 'https:' && url.startsWith('http://')) {
+        url = url.replace(/^http:\/\//i, 'https://');
+    }
+    return url;
+};
 
 class SocketService {
     private socket: Socket | null = null;
     private listeners: Map<string, Set<Function>> = new Map();
-    private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
-    private currentChatId: string | null = null;
+    private joinedChatIds: Set<string> = new Set();
+    private joinedSupportTicketIds: Set<string> = new Set();
+    private trackedStatusUserId: string | null = null;
 
     /**
      * Connect to Socket.IO server (SINGLETON - one connection per session)
@@ -31,7 +57,7 @@ class SocketService {
         }
 
         // CRITICAL: If already connected, do nothing
-        if (this.socket?.connected) {
+        if (this.socket?.connected || this.socket?.active) {
             return;
         }
 
@@ -42,87 +68,56 @@ class SocketService {
             this.socket = null;
         }
 
-        this.socket = io(SOCKET_URL, {
-            auth: { token },
-            transports: ['websocket'],
-            reconnection: true,
-            reconnectionDelay: 2000,
-            reconnectionDelayMax: 10000,
-            reconnectionAttempts: Infinity,
-        });
+            this.socket = io(getSocketUrl(), {
+                auth: { token },
+                transports: ['websocket', 'polling'],
+                reconnection: true,
+                reconnectionDelay: 2000,
+                reconnectionDelayMax: 10000,
+                reconnectionAttempts: Infinity,
+            });
 
-        this.socket.on('connect', () => {
-            console.log('✅ Socket connected:', this.socket?.id);
-            // Start heartbeat on connect
-            this.startHeartbeat();
+            this.socket.on('connect', () => {
+                console.log('✅ Socket connected:', this.socket?.id);
 
-            // Rejoin current chat if we were in one
-            if (this.currentChatId) {
-                console.log('🔄 Rejoining chat room:', this.currentChatId);
-                this.joinChat(this.currentChatId);
-            }
-        });
+                this.joinedChatIds.forEach((chatId) => {
+                    this.socket?.emit('chat:join', { chatId });
+                });
+                this.joinedSupportTicketIds.forEach((ticketId) => {
+                    this.socket?.emit('support:join', { ticketId });
+                });
+                if (this.trackedStatusUserId) {
+                    this.socket?.emit('user:status:request', {
+                        targetUserId: this.trackedStatusUserId,
+                    });
+                }
+                this.emit('connect', { id: this.socket?.id });
+            });
 
-        this.socket.on('disconnect', (reason) => {
-            console.log('Socket disconnected:', reason);
-            // Stop heartbeat on disconnect
-            this.stopHeartbeat();
-        });
+            this.socket.on('disconnect', (reason) => {
+                console.log('Socket disconnected:', reason);
+                this.emit('disconnect', reason);
+            });
 
-        this.socket.on('reconnect', () => {
-            console.log('Socket reconnected');
-            // Restart heartbeat on reconnect
-            this.startHeartbeat();
-        });
+            this.socket.on('connect_error', (error) => {
+                console.error('Socket connection error:', error);
+            });
 
-        this.socket.on('connect_error', (error) => {
-            console.error('Socket connection error:', error);
-        });
-
-        // Setup event listeners
-        this.setupDefaultListeners();
-    }
-
-    /**
-     * Start heartbeat - sends ping every 30s
-     */
-    private startHeartbeat() {
-        // Clear any existing interval first
-        this.stopHeartbeat();
-
-        // Send initial heartbeat immediately
-        this.socket?.emit('heartbeat');
-
-        // Then send every 30 seconds
-        this.heartbeatInterval = setInterval(() => {
-            if (this.socket?.connected) {
-                this.socket.emit('heartbeat');
-            }
-        }, HEARTBEAT_INTERVAL);
-
-        console.log('💓 Heartbeat started');
-    }
-
-    /**
-     * Stop heartbeat
-     */
-    private stopHeartbeat() {
-        if (this.heartbeatInterval) {
-            clearInterval(this.heartbeatInterval);
-            this.heartbeatInterval = null;
-            console.log('💔 Heartbeat stopped');
+            // Setup event listeners
+            this.setupDefaultListeners();
         }
-    }
 
     /**
      * Disconnect from Socket.IO server
      */
     disconnect() {
-        this.stopHeartbeat();
         if (this.socket) {
             this.socket.disconnect();
             this.socket = null;
             this.listeners.clear();
+            this.joinedChatIds.clear();
+            this.joinedSupportTicketIds.clear();
+            this.trackedStatusUserId = null;
         }
     }
 
@@ -255,6 +250,10 @@ class SocketService {
             this.emit('call:missed', data);
         });
 
+        this.socket.on('call:clear-all', () => {
+            this.emit('call:clear-all', undefined);
+        });
+
         // Call rejoin proceed
         this.socket.on('call:rejoin-proceed', (data) => {
             this.emit('call:rejoin-proceed', data);
@@ -289,7 +288,7 @@ class SocketService {
      * Join a chat room
      */
     joinChat(chatId: string) {
-        this.currentChatId = chatId;
+        this.joinedChatIds.add(chatId);
         this.socket?.emit('chat:join', { chatId });
     }
 
@@ -297,9 +296,7 @@ class SocketService {
      * Leave a chat room
      */
     leaveChat(chatId: string) {
-        if (this.currentChatId === chatId) {
-            this.currentChatId = null;
-        }
+        this.joinedChatIds.delete(chatId);
         this.socket?.emit('chat:leave', { chatId });
     }
 
@@ -314,6 +311,7 @@ class SocketService {
      * Join a support ticket room (for live message delivery while viewing it)
      */
     joinSupportTicket(ticketId: string) {
+        this.joinedSupportTicketIds.add(ticketId);
         this.socket?.emit('support:join', { ticketId });
     }
 
@@ -321,6 +319,7 @@ class SocketService {
      * Leave a support ticket room
      */
     leaveSupportTicket(ticketId: string) {
+        this.joinedSupportTicketIds.delete(ticketId);
         this.socket?.emit('support:leave', { ticketId });
     }
 
@@ -342,7 +341,10 @@ class SocketService {
      * Request real-time online status of a user
      */
     requestUserStatus(targetUserId: string) {
-        this.socket?.emit('user:status:request', { targetUserId });
+        this.trackedStatusUserId = targetUserId;
+        if (this.socket?.connected) {
+            this.socket.emit('user:status:request', { targetUserId });
+        }
     }
 
     /**

@@ -6,8 +6,22 @@
 
 import { io, Socket } from 'socket.io-client';
 import { getAuthToken } from '../utils/auth';
+import { API_URL } from '../api/apiUrl';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
+const getClientSocketUrl = (): string => {
+  const configured = (import.meta.env.VITE_SOCKET_URL || '').trim();
+  if (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+    if (!configured || configured.includes('localhost') || configured.includes('127.0.0.1') || configured.includes(':5001')) {
+      return window.location.origin;
+    }
+  }
+  const fallback = configured || API_URL.replace(/\/api\/?$/, '');
+  return typeof window !== 'undefined' && window.location.protocol === 'https:'
+    ? fallback.replace(/^http:\/\//i, 'https://')
+    : fallback;
+};
+
+const SOCKET_URL = getClientSocketUrl();
 
 let socket: Socket | null = null;
 
@@ -68,4 +82,3 @@ export const disconnectSocket = (): void => {
 };
 
 export default { initializeSocket, getSocket, disconnectSocket };
-

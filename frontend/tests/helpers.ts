@@ -23,6 +23,9 @@ export async function loginPage(page: Page, request: APIRequestContext, role: ke
 }
 export async function phoneFirst(page: Page, request: APIRequestContext, phone: string) {
   await page.goto('/login');
+  await expect(page.locator('#phone')).toBeVisible();
+  const cookieChoice = page.getByRole('button', { name: 'Essential only', exact: true });
+  if (await cookieChoice.isVisible()) await cookieChoice.click();
   await page.locator('#phone').fill(phone.slice(-10));
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect(page).toHaveURL(/otp-verification/);

@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { io } from 'socket.io-client';
+import { LEGAL_VERSION } from '../src/core/content/legalDocuments';
 import { API, phones, newPhone, authHeader, verify } from './helpers';
 
-const details = { name: 'API Customer', role: 'male', dateOfBirth: '2000-01-01', acceptedLegal: true };
+const details = { name: 'API Customer', role: 'male', dateOfBirth: '2000-01-01', acceptedLegal: true, termsVersion: LEGAL_VERSION, privacyVersion: LEGAL_VERSION };
 
 test('health, unknown routes, and all protected API families', async ({ request }) => {
   expect((await request.get(`${API}/health`)).status()).toBe(200);
@@ -32,10 +34,11 @@ test('new phone OTP, abandoned signup, required details/consent, one-time bonus 
   const { token, data: { user } } = await response.json();
   expect(user.coinBalance).toBe(20);
   expect(user.profile.dateOfBirth).toContain('2000-01-01');
-  expect(user.legalAcceptance.acceptedAt).toBeTruthy();
+  expect(user.legalConsent).toBeUndefined();
   expect(user.signupCompletedAt).toBeTruthy();
   state = await (await request.get(`${API}/__test/state/${phone}`)).json();
   expect(state).toMatchObject({ pending: false, bonuses: 1 });
+  expect(state.user.legalConsent).toMatchObject({ termsAccepted: true, privacyAccepted: true, termsVersion: LEGAL_VERSION, privacyVersion: LEGAL_VERSION });
   expect((await request.post(`${API}/api/auth/signup-complete`, { headers, data: details })).status()).toBe(400);
   const reward = await (await request.post(`${API}/api/rewards/daily/claim`, { headers: authHeader(token) })).json();
   expect(reward.data.claimed).toBe(false);
@@ -140,4 +143,32 @@ test('wallet coin-plan administration persists changes', async ({ request }) => 
   expect(updated.status()).toBe(200);
   expect((await updated.json()).data.plan.totalCoins).toBe(120);
   expect((await request.delete(`${API}/api/wallet/admin/coin-plans/${id}`, { headers })).status()).toBe(200);
+});
+
+test('current policy versions are required even when the checkbox is accepted', async ({ request }) => {
+  const phone = newPhone();
+  const result = await verify(request, phone);
+  const response = await request.post(`${API}/api/auth/signup-complete`, {
+    headers: authHeader(result.data.onboardingToken), data: { ...details, termsVersion: 'outdated' },
+  });
+  expect(response.status()).toBe(400);
+  expect((await response.json()).message).toMatch(/legal terms have changed/i);
+  expect((await (await request.get(`${API}/__test/state/${phone}`)).json()).user).toBeNull();
+});
+
+test('Socket.IO accepts account tokens and rejects unfinished signup tokens', async ({ request }) => {
+  const account = await verify(request, phones.male);
+  const unfinished = await verify(request, newPhone());
+  for (const [token, expected] of [[account.token, 'connected'], [unfinished.data.onboardingToken, 'Complete signup first']] as const) {
+    const socket = io(API, { auth: { token }, transports: ['websocket'], reconnection: false, autoConnect: false });
+    try {
+      const result = await new Promise<string>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Socket authentication timed out')), 5000);
+        socket.once('connect', () => { clearTimeout(timeout); resolve('connected'); });
+        socket.once('connect_error', error => { clearTimeout(timeout); resolve(error.message); });
+        socket.connect();
+      });
+      expect(result).toBe(expected);
+    } finally { socket.disconnect(); }
+  }
 });

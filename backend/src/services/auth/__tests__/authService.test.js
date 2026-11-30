@@ -19,7 +19,7 @@ jest.unstable_mockModule('../../sms/smsHubService.js', () => sms);
 jest.unstable_mockModule('../../translate/translateService.js', () => ({ translateProfileData: async (data) => data }));
 const auth = await import('../authService.js');
 const { validateSignupDetails } = await import('../signupValidation.js');
-const details = { name: 'Test Customer', role: 'male', dateOfBirth: '2000-01-01', acceptedLegal: true };
+const details = { name: 'Test Customer', role: 'male', dateOfBirth: '2000-01-01', acceptedLegal: true, termsVersion: '2026-09-29', privacyVersion: '2026-09-29' };
 const phone = '919876543210';
 const onboardingToken = () => jwt.sign({ phoneNumber: phone, purpose: 'onboarding' }, process.env.JWT_SECRET, { expiresIn: '30m' });
 
@@ -81,7 +81,7 @@ describe('signup completion', () => {
         const user = await auth.completeSignup(onboardingToken(), { ...details, phoneNumber: '911111111111', age: 99 });
         expect(user).toMatchObject({ phoneNumber: phone, role: 'male', coinBalance: 20, approvalStatus: 'approved', profile: { name: details.name, dateOfBirth: details.dateOfBirth } });
         expect(user.profile.age).not.toBe(99);
-        expect(user.legalAcceptance.acceptedAt).toBeInstanceOf(Date);
+        expect(user.legalConsent.acceptedAt).toBeInstanceOf(Date);
         expect(user.lastDailyRewardDate).toBeInstanceOf(Date);
         expect(Transaction.create).toHaveBeenCalledTimes(1);
         expect(session.commitTransaction).toHaveBeenCalledTimes(1);

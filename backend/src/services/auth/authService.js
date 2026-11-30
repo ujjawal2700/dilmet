@@ -6,6 +6,7 @@
 
 import jwt from 'jsonwebtoken';
 import { randomInt } from 'node:crypto';
+import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from '../../config/legal.js';
 import User from '../../models/User.js';
 import { getEnvConfig } from '../../config/env.js';
 import { BadRequestError, UnauthorizedError } from '../../utils/errors.js';
@@ -78,7 +79,7 @@ export const verifyLoginOtp = async (phoneNumber, otpCode) => {
 
 export const verifySignupOtp = verifyLoginOtp;
 
-export const completeSignup = async (onboardingToken, userData, io = null) => {
+export const completeSignup = async (onboardingToken, userData, io = null, requestMetadata = {}) => {
     let decoded;
     try { decoded = jwt.verify(onboardingToken, jwtSecret); }
     catch { throw new UnauthorizedError('Please verify your phone number again.'); }
@@ -123,7 +124,13 @@ export const completeSignup = async (onboardingToken, userData, io = null) => {
         phoneNumber: normalizedPhone,
         role,
         signupCompletedAt: new Date(),
-        legalAcceptance: { acceptedAt: new Date(), termsVersion: '2026-09-16', privacyVersion: '2026-09-16' },
+        legalConsent: {
+            termsAccepted: true, privacyAccepted: true,
+            termsVersion: CURRENT_TERMS_VERSION, privacyVersion: CURRENT_PRIVACY_VERSION,
+            acceptedAt: new Date(), method: 'signup_checkbox',
+            ipAddress: requestMetadata.ipAddress || '',
+            userAgent: String(requestMetadata.userAgent || '').slice(0, 500),
+        },
         genderPreference: role === 'male' ? 'female' : 'male', // Logic: Male -> Female, Female -> Male
         profile: {
             name: translatedProfile.name,
@@ -237,6 +244,9 @@ export const completeSignup = async (onboardingToken, userData, io = null) => {
         await session.commitTransaction();
     } catch (error) {
         await session.abortTransaction();
+        if (error.code === 112 || error.code === 11000) {
+            throw new BadRequestError('Signup is already being processed. Please log in or try again.');
+        }
         throw error;
     } finally {
         await session.endSession();

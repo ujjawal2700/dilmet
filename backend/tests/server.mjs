@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
-import { registerHooks } from 'node:module';
+import { register } from 'node:module';
 import { once } from 'node:events';
 
 // This executable owns an isolated replica set; never reads the project's .env.
@@ -55,16 +55,7 @@ try {
     await mongoose.connect(`${uri}/hetnaz_test?replicaSet=hetnaz_test`, { serverSelectionTimeoutMS: 15000 });
     // Only the SMS boundary is replaced; HTTP routes, auth, services, MongoDB,
     // transactions, and middleware all execute their real implementations.
-    registerHooks({
-        resolve(specifier, context, nextResolve) {
-            if (specifier.endsWith('/smsHubService.js')) return { url: 'hetnaz-test:sms', shortCircuit: true };
-            return nextResolve(specifier, context);
-        },
-        load(url, context, nextLoad) {
-            if (url === 'hetnaz-test:sms') return { format: 'module', source: 'export const sendOTP = async () => ({success:true}); export const sendSMS = async () => ({success:true});', shortCircuit: true };
-            return nextLoad(url, context);
-        },
-    });
+    register(new URL('./sms-loader.mjs', import.meta.url));
     const { default: app } = await import('../src/app.js');
     await import('../src/models/index.js');
     const { default: express } = await import('../node_modules/express/index.js');
@@ -86,7 +77,7 @@ try {
         res.json({ otp: otp?.otp });
     });
     testApp.get('/__test/state/:phone', async (req, res) => {
-        const user = await User.findOne({ phoneNumber: req.params.phone }).lean();
+        const user = await User.findOne({ phoneNumber: req.params.phone }).select('+legalConsent').lean();
         const pending = await PendingSignup.exists({ phoneNumber: req.params.phone });
         res.json({ user, pending: !!pending, bonuses: user ? await Transaction.countDocuments({ userId: user._id, type: 'bonus' }) : 0 });
     });
