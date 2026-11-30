@@ -1,3 +1,5 @@
+import { BadRequestError } from './errors.js';
+
 /**
  * Phone Number Utility - Backend
  * @purpose: Normalize phone numbers to consistent format
@@ -17,39 +19,11 @@
  * @throws {Error} if phone number is invalid
  */
 export const normalizePhoneNumber = (phoneNumber) => {
-    if (!phoneNumber) {
-        throw new Error('Phone number is required');
-    }
-
-    // Remove all non-digit characters (including +, spaces, dashes)
-    let digits = phoneNumber.replace(/\D/g, '');
-
-    // Handle different formats
-    if (digits.startsWith('91')) {
-        // Already has 91 prefix
-        if (digits.length === 12) {
-            // Perfect: 919876543210
-            return digits;
-        } else if (digits.length === 10) {
-            // Just country code without number: 91 (invalid)
-            throw new Error('Invalid phone number');
-        } else if (digits.length > 12) {
-            // Too many digits, keep last 12
-            return digits.slice(-12);
-        } else {
-            // Less than 12 digits with 91 prefix (invalid)
-            throw new Error('Invalid phone number - incomplete');
-        }
-    } else if (digits.length === 10) {
-        // Just the 10-digit number: 9876543210
-        return '91' + digits;
-    } else if (digits.length === 12 && !digits.startsWith('91')) {
-        // 12 digits but doesn't start with 91 (invalid for India)
-        throw new Error('Invalid phone number format');
-    } else {
-        // Any other length is invalid
-        throw new Error('Invalid phone number - wrong length');
-    }
+    if (typeof phoneNumber !== 'string' || !phoneNumber.trim()) throw new BadRequestError('Phone number is required');
+    const digits = phoneNumber.replace(/[^\d]/g, '');
+    if (digits.length === 10) return '91' + digits;
+    if (digits.length === 12 && digits.startsWith('91')) return digits;
+    throw new BadRequestError('Please enter a valid phone number');
 };
 
 /**

@@ -39,6 +39,7 @@ export const authenticateSocket = async (socket, next) => {
         if (!token) return next(new Error('No token'));
 
         const decoded = jwt.verify(token, jwtSecret);
+        if (decoded.purpose === 'onboarding' || !decoded.id) return next(new Error('Complete signup first'));
         socket.userId = decoded.id;
         socket.userRole = decoded.role || 'unknown';
         next();

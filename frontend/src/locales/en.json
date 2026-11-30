@@ -613,5 +613,20 @@
   "levelProgress": "Spent {{count}} / {{total}} coins to Level {{next}}",
   "leaderboardTitle": "Level Comparisons",
   "levelBadge": "Level {{level}} • {{badgeName}}",
-  "nextLevelReached": "Maximum level reached!"
+  "nextLevelReached": "Maximum level reached!",
+  "Welcome": "Welcome",
+  "Enter your phone number to log in or sign up": "Enter your phone number to log in or sign up",
+  "Welcome back": "Welcome back",
+  "Complete Your Account": "Complete Your Account",
+  "Please complete your details to finish signing up.": "Please complete your details to finish signing up.",
+  "Your phone is verified. Tell us about yourself.": "Your phone is verified. Tell us about yourself.",
+  "Verified phone number": "Verified phone number",
+  "Profile Photo (Optional)": "Profile Photo (Optional)",
+  "Add Photo (Optional)": "Add Photo (Optional)",
+  "I accept the": "I accept the",
+  "Privacy Policy": "Privacy Policy",
+  "Terms & Conditions": "Terms & Conditions",
+  "and": "and",
+  "Please accept the Privacy Policy and Terms & Conditions": "Please accept the Privacy Policy and Terms & Conditions",
+  "Unable to complete signup. Please try again.": "Unable to complete signup. Please try again."
 }

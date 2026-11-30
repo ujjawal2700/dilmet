@@ -1,6 +1,5 @@
-// @ts-nocheck
 import { useState, useRef, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Navigate, useNavigate, useLocation } from "react-router-dom";
 import { MaterialSymbol } from "../../../shared/components/MaterialSymbol";
 import { useTranslation } from "../../../core/hooks/useTranslation";
 import { normalizePhoneNumber } from "../../../core/utils/phoneNumber";
@@ -17,17 +16,19 @@ interface OnboardingFormData {
   fullName: string;
   phone: string;
   dateOfBirth: string;
-  gender: "male" | "female";
+  gender: "" | "male" | "female";
   profilePhoto: string | null;
   aadhaarDocument: string | null;
   referralCode: string;
+  acceptedLegal: boolean;
 }
 
 export const SignupPage = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const location = useLocation();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, login } = useAuth();
+  const onboarding = location.state as { onboardingToken?: string; phoneNumber?: string; returningSignup?: boolean } | null;
   const profilePhotoInputRef = useRef<HTMLInputElement>(null);
   const aadhaarInputRef = useRef<HTMLInputElement>(null);
 
@@ -53,12 +54,13 @@ export const SignupPage = () => {
 
   const [formData, setFormData] = useState<OnboardingFormData>({
     fullName: "",
-    phone: "",
+    phone: onboarding?.phoneNumber?.slice(-10) || "",
     dateOfBirth: "",
-    gender: "male",
+    gender: "",
     profilePhoto: null,
     aadhaarDocument: null,
     referralCode: "",
+    acceptedLegal: false,
   });
 
   const [errors, setErrors] = useState<
@@ -103,7 +105,7 @@ export const SignupPage = () => {
       newErrors.dateOfBirth = t("Date of birth is required");
     } else {
       const age = calculateAge(formData.dateOfBirth);
-      if (age < 18) {
+      if (!Number.isFinite(age) || age < 18 || age > 100) {
         newErrors.dateOfBirth = t("You must be at least 18 years old");
       }
     }
@@ -112,8 +114,8 @@ export const SignupPage = () => {
       newErrors.gender = t("Please select your gender");
     }
 
-    if (!formData.profilePhoto) {
-      newErrors.profilePhoto = t("Profile photo is required");
+    if (!formData.acceptedLegal) {
+      newErrors.acceptedLegal = t("Please accept the Privacy Policy and Terms & Conditions");
     }
 
     // Female-specific validation
@@ -172,16 +174,8 @@ export const SignupPage = () => {
     setIsSubmitting(true);
 
     try {
-      // Signup API call - Field names MUST match backend expectations
-      const age = calculateAge(formData.dateOfBirth); // Calculate age from DOB
-
-      // Normalize phone number (handles +91, 91, or 10-digit input)
-      const normalizedPhone = normalizePhoneNumber(formData.phone);
-
       const payload = {
-        phoneNumber: normalizedPhone,
         name: formData.fullName,
-        age: age,
         dateOfBirth: formData.dateOfBirth,
         role: formData.gender,
         photos: formData.profilePhoto ? [formData.profilePhoto] : [],
@@ -192,27 +186,23 @@ export const SignupPage = () => {
       };
 
       const response = await axios.post(
-        `${API_URL}/auth/signup-request`,
-        payload,
+        `${API_URL}/auth/signup-complete`,
+        { ...payload, acceptedLegal: formData.acceptedLegal },
+        { headers: { Authorization: `Bearer ${onboarding?.onboardingToken}` } },
       );
-
-      // DON'T clear localStorage or store token yet - that happens AFTER OTP verification
-
-      // Navigate to OTP verification page
-      // Pass phone number and signup data for OTP verification and potential resend
-      navigate("/otp-verification", {
-        state: {
-          mode: "signup",
-          phoneNumber: normalizedPhone,
-          signupData: payload, // For OTP resend if needed
-          from: (location.state as any)?.from, // Pass along the 'from' location
-        },
-      });
+      login(response.data.token, response.data.data.user);
+      const newUser = response.data.data.user;
+      navigate(newUser.role === "female"
+        ? (newUser.approvalStatus === "approved" ? "/female/dashboard" : "/verification-pending")
+        : "/male/dashboard", { replace: true });
     } catch (error: any) {
       console.error("Signup error:", error);
-      // Convert technical errors to user-friendly messages
       const rawError = error.response?.data?.message || error.message || "";
-      const userFriendlyError = getUserFriendlyError(rawError, t);
+      if (error.response?.status === 401) {
+        navigate("/login", { replace: true });
+        return;
+      }
+      const userFriendlyError = rawError || t("Unable to complete signup. Please try again.");
       setSubmitError(userFriendlyError);
     } finally {
       setIsSubmitting(false);
@@ -230,60 +220,6 @@ export const SignupPage = () => {
     }
   };
 
-  // Helper function to convert technical errors to user-friendly messages
-  const getUserFriendlyError = (
-    errorMessage: string,
-    t: (key: string) => string,
-  ): string => {
-    const lowerError = errorMessage.toLowerCase();
-
-    // Network/Connection errors
-    if (
-      lowerError.includes("network") ||
-      lowerError.includes("timeout") ||
-      lowerError.includes("econnrefused") ||
-      lowerError.includes("fetch")
-    ) {
-      return t("signupErrorNetwork");
-    }
-
-    // Phone number already exists
-    if (
-      lowerError.includes("already") ||
-      lowerError.includes("exists") ||
-      lowerError.includes("duplicate") ||
-      lowerError.includes("registered")
-    ) {
-      return t("signupErrorPhoneExists");
-    }
-
-    // Server errors
-    if (
-      lowerError.includes("500") ||
-      lowerError.includes("server") ||
-      lowerError.includes("internal")
-    ) {
-      return t("signupErrorServer");
-    }
-
-    // Validation errors from backend
-    if (lowerError.includes("invalid") || lowerError.includes("valid")) {
-      return t("signupErrorInvalidData");
-    }
-
-    // Rate limiting
-    if (
-      lowerError.includes("too many") ||
-      lowerError.includes("rate") ||
-      lowerError.includes("limit")
-    ) {
-      return t("signupErrorTooManyAttempts");
-    }
-
-    // Default fallback
-    return t("signupErrorGeneric");
-  };
-
   // Small reusable section header, mirrors the icon-chip pattern used across the app
   const SectionLabel = ({ icon, children }: { icon: string; children: React.ReactNode }) => (
     <div className="flex items-center gap-2 px-0.5 mb-3">
@@ -295,6 +231,8 @@ export const SignupPage = () => {
       </span>
     </div>
   );
+
+  if (!onboarding?.onboardingToken) return <Navigate to="/login" replace />;
 
   return (
     <div className="relative min-h-screen flex items-center justify-center py-10 px-4 sm:px-6 lg:px-8">
@@ -325,10 +263,10 @@ export const SignupPage = () => {
               <MaterialSymbol name="favorite" size={24} filled />
             </div>
             <h2 className="text-[26px] leading-tight font-black text-gray-900 mb-1.5 tracking-tight">
-              {t("Create Your Account")}
+              {t(onboarding?.returningSignup ? "Welcome back" : "Complete Your Account")}
             </h2>
             <p className="text-gray-500 text-sm font-semibold px-4">
-              {t("Start your journey to find meaningful connections")}
+              {t(onboarding?.returningSignup ? "Please complete your details to finish signing up." : "Your phone is verified. Tell us about yourself.")}
             </p>
           </div>
 
@@ -368,65 +306,7 @@ export const SignupPage = () => {
                   </div>
                 </div>
 
-                <div>
-                  <label htmlFor="phone" className="sr-only">
-                    {t("Contact Number")}
-                  </label>
-                  <div className="relative group transition-all duration-300">
-                    <div
-                      className={`flex items-center bg-white/70 border-2 rounded-2xl overflow-hidden shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition-all duration-300 ${errors.phone ? "border-red-400" : "border-gray-100 group-hover:border-pink-200 focus-within:border-pink-400 focus-within:shadow-[0_0_0_4px_rgba(244,63,94,0.08)]"}`}>
-                      <div className="flex items-center shrink-0 gap-1.5 pl-3.5 pr-3 py-3 sm:py-4 border-r border-gray-100">
-                        <img
-                          src="https://flagcdn.com/w40/in.png"
-                          srcSet="https://flagcdn.com/w80/in.png 2x"
-                          width="20"
-                          className="rounded-sm shadow-sm opacity-90"
-                          alt="India Flag"
-                        />
-                        <span className="text-gray-900 font-black text-sm sm:text-base tracking-tight">
-                          +91
-                        </span>
-                      </div>
-                      <input
-                        id="phone"
-                        type="tel"
-                        value={formData.phone}
-                        onChange={(e) => {
-                          let val = e.target.value.replace(/\D/g, "");
-                          if (val.startsWith("91") && val.length > 10)
-                            val = val.slice(2);
-                          const final = val.length > 10 ? val.slice(-10) : val;
-                          handleChange("phone", final);
-                        }}
-                        className="w-full px-3 py-3 sm:px-4 sm:py-4 bg-transparent text-gray-900 text-base sm:text-lg font-bold placeholder:text-gray-300 focus:outline-none"
-                        placeholder={t("Mobile Number")}
-                        maxLength={10}
-                        disabled={isSubmitting}
-                      />
-                      {formData.phone && (
-                        <button
-                          type="button"
-                          onClick={() => handleChange("phone", "")}
-                          className="pr-3 sm:pr-4 text-gray-300 hover:text-gray-500 transition-colors">
-                          <MaterialSymbol
-                            name="cancel"
-                            size={20}
-                            className="sm:scale-110"
-                            filled
-                          />
-                        </button>
-                      )}
-                    </div>
-                    {errors.phone && (
-                      <div className="flex items-center gap-1.5 mt-2 ml-0.5 sm:ml-1 text-red-500 animate-in fade-in slide-in-from-top-1">
-                        <MaterialSymbol name="error" size={16} filled />
-                        <p className="text-xs font-bold leading-none">
-                          {errors.phone}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <p className="text-sm text-gray-500">{t("Verified phone number")}: +91 {formData.phone}</p>
 
                 <div>
                   <label htmlFor="dateOfBirth" className="sr-only">
@@ -556,7 +436,7 @@ export const SignupPage = () => {
 
             {/* Section: Verification */}
             <div>
-              <SectionLabel icon="verified_user">{t("Verification")}</SectionLabel>
+              <SectionLabel icon="add_a_photo">{t("Profile Photo (Optional)")}</SectionLabel>
 
               {/* Profile Photo - circular avatar uploader */}
               <div className="flex flex-col items-center">
@@ -610,7 +490,7 @@ export const SignupPage = () => {
                         />
                       </div>
                       <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wide">
-                        {t("Add Photo")}
+                        {t("Add Photo (Optional)")}
                       </span>
                     </button>
                   )}
@@ -713,6 +593,26 @@ export const SignupPage = () => {
                   )}
                 </div>
               )}
+            </div>
+
+            <div>
+              <label className="flex items-start gap-3 text-sm text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.acceptedLegal}
+                  onChange={(e) => handleChange("acceptedLegal", e.target.checked)}
+                  required
+                  disabled={isSubmitting}
+                  className="mt-1 h-4 w-4 accent-pink-600 shrink-0"
+                />
+                <span>
+                  {t("I accept the")} {" "}
+                  <a href="/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-pink-600 underline">{t("Privacy Policy")}</a>
+                  {" "}{t("and")}{" "}
+                  <a href="/legal/terms-of-service" target="_blank" rel="noopener noreferrer" className="text-pink-600 underline">{t("Terms & Conditions")}</a>.
+                </span>
+              </label>
+              {errors.acceptedLegal && <p className="mt-2 text-xs font-bold text-red-500">{errors.acceptedLegal}</p>}
             </div>
 
             {/* Error Message */}

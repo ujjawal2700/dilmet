@@ -32,6 +32,12 @@ const userSchema = new mongoose.Schema(
       default: 'pending',
       index: true,
     },
+    signupCompletedAt: Date,
+    legalAcceptance: {
+      acceptedAt: Date,
+      termsVersion: String,
+      privacyVersion: String,
+    },
     genderPreference: {
       type: String,
       enum: ['male', 'female', 'both'],
@@ -201,6 +207,7 @@ const userSchema = new mongoose.Schema(
         type: String,
         trim: true,
       },
+      dateOfBirth: Date,
       age: {
         type: Number,
         min: [18, 'Age must be at least 18'],

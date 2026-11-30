@@ -136,8 +136,13 @@ export const GlobalStateProvider = ({ children }: GlobalStateProviderProps) => {
             }
         };
         loadChatCache();
-        refreshSettings();
-    }, [refreshSettings]);
+    }, []);
+
+    // Configuration is protected: fetching it during phone verification causes
+    // the 401 interceptor to send unfinished signups back to login.
+    useEffect(() => {
+        if (user?.id) refreshSettings();
+    }, [user?.id, refreshSettings]);
 
     const addNotification = useCallback((notification: Omit<InAppNotification, 'id' | 'timestamp' | 'isRead'>) => {
         const id = Math.random().toString(36).substr(2, 9);

@@ -633,5 +633,20 @@
     "levelProgress": "लेवल {{next}} के लिए {{count}} / {{total}} कॉइन्स खर्च किए",
     "leaderboardTitle": "लेवल तुलना",
     "levelBadge": "लेवल {{level}} • {{badgeName}}",
-    "nextLevelReached": "अधिकतम लेवल पहुँच गया!"
+    "nextLevelReached": "अधिकतम लेवल पहुँच गया!",
+  "Welcome": "स्वागत है",
+  "Enter your phone number to log in or sign up": "लॉग इन या साइन अप करने के लिए अपना फ़ोन नंबर दर्ज करें",
+  "Welcome back": "वापसी पर स्वागत है",
+  "Complete Your Account": "अपना खाता पूरा करें",
+  "Please complete your details to finish signing up.": "साइन अप पूरा करने के लिए कृपया अपनी जानकारी भरें।",
+  "Your phone is verified. Tell us about yourself.": "आपका फ़ोन सत्यापित है। अपने बारे में बताएं।",
+  "Verified phone number": "सत्यापित फ़ोन नंबर",
+  "Profile Photo (Optional)": "प्रोफ़ाइल फ़ोटो (वैकल्पिक)",
+  "Add Photo (Optional)": "फ़ोटो जोड़ें (वैकल्पिक)",
+  "I accept the": "मैं स्वीकार करता/करती हूँ:",
+  "Privacy Policy": "गोपनीयता नीति",
+  "Terms & Conditions": "नियम और शर्तें",
+  "and": "और",
+  "Please accept the Privacy Policy and Terms & Conditions": "कृपया गोपनीयता नीति और नियम व शर्तें स्वीकार करें",
+  "Unable to complete signup. Please try again.": "साइन अप पूरा नहीं हो सका। कृपया दोबारा कोशिश करें।"
 }

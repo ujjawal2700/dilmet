@@ -47,9 +47,6 @@ router.get('/faqs', faqController.getFaqs);
 // Male Leaderboard / Levels Comparison
 router.get('/male/leaderboard', restrictTo('male'), leaderboardController.getLeaderboard);
 
-// Get a specific user's profile
-router.get('/:userId', userController.getUserById);
-
 // Relationship Management
 router.post('/block', relationshipController.blockUser);
 router.post('/unblock', relationshipController.unblockUser);
@@ -59,5 +56,7 @@ router.delete('/chats/:chatId', relationshipController.deleteChat);
 // Reporting
 router.post('/report', reportController.createReport);
 
+// Keep the dynamic ID route after named endpoints such as /block-list.
+router.get('/:userId', userController.getUserById);
 
 export default router;

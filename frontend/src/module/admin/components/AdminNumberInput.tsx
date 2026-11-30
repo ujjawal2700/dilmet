@@ -41,7 +41,6 @@ export const AdminNumberInput = ({
     if (numeric !== value) {
       setRawValue(value === 0 || Number.isNaN(value) ? '' : String(value));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {

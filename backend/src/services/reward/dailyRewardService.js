@@ -6,7 +6,7 @@
 import User from '../../models/User.js';
 import { BadRequestError } from '../../utils/errors.js';
 
-const DAILY_REWARD_AMOUNT = 20;
+export const DAILY_REWARD_AMOUNT = 20;
 
 /**
  * Check if user is eligible for daily reward and claim it

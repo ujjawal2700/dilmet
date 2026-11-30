@@ -51,7 +51,6 @@ export const SupportTicketsPage = () => {
     } finally {
       setIsLoading(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, filters]);
 
   useEffect(() => {

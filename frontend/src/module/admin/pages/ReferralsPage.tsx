@@ -45,7 +45,6 @@ export const ReferralsPage = () => {
     window.scrollTo(0, 0);
     fetchReferrals();
     fetchReferralSettings();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, filters]);
 
   const fetchReferrals = async () => {

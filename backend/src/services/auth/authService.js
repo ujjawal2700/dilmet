@@ -5,6 +5,7 @@
  */
 
 import jwt from 'jsonwebtoken';
+import { randomInt } from 'node:crypto';
 import User from '../../models/User.js';
 import { getEnvConfig } from '../../config/env.js';
 import { BadRequestError, UnauthorizedError } from '../../utils/errors.js';
@@ -12,6 +13,10 @@ import { normalizeReferralCode, generateReferralId } from '../../utils/referral.
 import AppSettings from '../../models/AppSettings.js';
 import Referral from '../../models/Referral.js';
 import mongoose from 'mongoose';
+import PendingSignup from '../../models/PendingSignup.js';
+import Transaction from '../../models/Transaction.js';
+import { DAILY_REWARD_AMOUNT } from '../reward/dailyRewardService.js';
+import { validateSignupDetails } from './signupValidation.js';
 
 const { jwtSecret, jwtExpiresIn } = getEnvConfig();
 
@@ -21,170 +26,70 @@ const signToken = (id, role) => {
     });
 };
 
-const createSendToken = (user, statusCode, res) => {
-    const token = signToken(user._id, user.role);
-
-    // Remove password from output
-    user.password = undefined;
-
-    res.status(statusCode).json({
-        status: 'success',
-        token,
-        data: {
-            user,
-        },
-    });
-};
-
 import Otp from '../../models/Otp.js';
 import { normalizePhoneNumber } from '../../utils/phoneNumber.js';
 import * as smsService from '../sms/smsHubService.js';
 
-// Helper to generate numeric OTP
-const generateNumericOtp = (length = 4) => {
-    let otp = '';
-    for (let i = 0; i < length; i++) {
-        otp += Math.floor(Math.random() * 10).toString();
-    }
-    return otp;
-};
+const generateNumericOtp = () => randomInt(0, 1000000).toString().padStart(6, '0');
 
+// Both entry points use the same phone-first authentication flow.
 export const requestLoginOtp = async (phoneNumber) => {
-    try {
-        console.log('[AUTH] requestLoginOtp called with:', phoneNumber);
-
-        // Normalize phone number (accepts 10 digits, 91+10 digits, or +91+10 digits)
-        const normalizedPhone = normalizePhoneNumber(phoneNumber);
-        console.log('[AUTH] Normalized phone:', normalizedPhone);
-
-        const user = await User.findOne({ phoneNumber: normalizedPhone, isDeleted: false });
-        if (!user || user.isAiCompanion) {
-            console.log('[AUTH] User not found or account deleted for phone:', normalizedPhone);
-            throw new BadRequestError('User not found. Please sign up first.');
-        }
-
-        const otp = generateNumericOtp(6);
-
-        // Save/Update OTP
-        await Otp.findOneAndUpdate(
-            { phoneNumber: normalizedPhone, type: 'login' },
-            { otp, expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
-            { upsert: true, new: true }
-        );
-
-        // Send via SMS provider
-        await smsService.sendOTP(normalizedPhone, otp);
-        console.log(`[OTP-LOGIN] Mobile: ${normalizedPhone}, Code: ${otp}`);
-
-        return { message: 'OTP sent successfully' };
-    } catch (error) {
-        console.error('[AUTH] requestLoginOtp error:', error.message);
-        throw error;
-    }
-};
-
-export const verifyLoginOtp = async (phoneNumber, otpCode) => {
-    // Normalize phone number
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
-
-    const user = await User.findOne({ phoneNumber: normalizedPhone });
-    if (!user || user.isAiCompanion) {
-        throw new BadRequestError('User not found');
-    }
-
-    // Import AppSettings dynamically to get admin secret
-    const AppSettings = (await import('../../models/AppSettings.js')).default;
-    const settings = await AppSettings.getSettings();
-    const adminSecret = settings.adminSecret || '123456';
-
-    // MOCK OTP / BYPASS: Allow 123456 or adminSecret for development testing
-    const isBypass = otpCode === '123456' || otpCode === adminSecret;
-
-    if (!isBypass) {
-        // DEBUG: Log what we're searching for vs what's in DB
-        const allOtps = await Otp.find({ phoneNumber: normalizedPhone, type: 'login' });
-        console.log(`[AUTH-DEBUG] verifyLoginOtp - Phone: "${normalizedPhone}", OTP received: "${otpCode}" (type: ${typeof otpCode})`);
-        console.log(`[AUTH-DEBUG] OTP records in DB for this phone:`, JSON.stringify(allOtps.map(o => ({ otp: o.otp, type: typeof o.otp, expiresAt: o.expiresAt }))));
-
-        const otpRecord = await Otp.findOne({ phoneNumber: normalizedPhone, type: 'login', otp: String(otpCode) });
-        if (!otpRecord) {
-            throw new BadRequestError('Invalid or expired OTP');
-        }
-        // Clear OTP
-        await Otp.deleteOne({ _id: otpRecord._id });
-    }
-
-    return user;
-};
-
-export const requestSignupOtp = async (userData) => {
-    const { phoneNumber } = userData;
-
-    // Normalize phone number
-    const normalizedPhone = normalizePhoneNumber(phoneNumber);
-
-    // Check if user already exists and is not deleted
-    const existingUser = await User.findOne({ phoneNumber: normalizedPhone });
-    if (existingUser && !existingUser.isDeleted) {
-        throw new BadRequestError('Phone number already in use. Please login.');
-    }
-
-    // If user existed but was deleted, we can proceed (they will be "overwritten" or a new record created if we handle IDs correctly)
-    // Actually, since phoneNumber is unique, we should probably delete the old record or update it.
-    // Given the complexity of relationships, it might be safer to hard delete the old record if it was already soft-deleted.
-    if (existingUser && existingUser.isDeleted) {
-        await User.deleteOne({ _id: existingUser._id });
-    }
-
-    const otp = generateNumericOtp(6);
-
-    // Update userData with normalized phone
-    const normalizedUserData = { ...userData, phoneNumber: normalizedPhone };
-
-    // Save/Update OTP with pending data
+    const otp = generateNumericOtp();
     await Otp.findOneAndUpdate(
-        { phoneNumber: normalizedPhone, type: 'signup' },
-        {
-            otp,
-            signupData: normalizedUserData,
-            expiresAt: new Date(Date.now() + 10 * 60 * 1000)
-        },
+        { phoneNumber: normalizedPhone, type: 'login' },
+        { otp, expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
         { upsert: true, new: true }
     );
-
-    // Send via SMS provider
     await smsService.sendOTP(normalizedPhone, otp);
-    console.log(`[OTP-SIGNUP] Mobile: ${normalizedPhone}, Code: ${otp}`);
-
     return { message: 'OTP sent successfully' };
 };
 
-export const verifySignupOtp = async (phoneNumber, otpCode, io = null) => {
-    // Normalize phone number
+export const requestSignupOtp = ({ phoneNumber }) => requestLoginOtp(phoneNumber);
+
+export const verifyLoginOtp = async (phoneNumber, otpCode) => {
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
-
-    // For signup, we check the otpRecord first
-    const otpRecord = await Otp.findOne({ phoneNumber: normalizedPhone, type: 'signup' });
-
-    if (!otpRecord) {
-        throw new BadRequestError('OTP not requested or expired');
+    const user = await User.findOne({ phoneNumber: normalizedPhone, isDeleted: false });
+    const settings = await AppSettings.getSettings();
+    const isBypass = (process.env.NODE_ENV !== 'production' && String(otpCode) === '123456') ||
+        (user?.role === 'admin' && String(otpCode) === settings.adminSecret);
+    const query = { phoneNumber: normalizedPhone, type: 'login', expiresAt: { $gt: new Date() } };
+    if (!isBypass) query.otp = String(otpCode);
+    // Consume atomically: an OTP can only be verified once, even in parallel requests.
+    const otpRecord = await Otp.findOneAndDelete(query);
+    if (!otpRecord) throw new BadRequestError('Invalid or expired OTP');
+    if (user && !user.isAiCompanion) {
+        if (user.isBlocked || !user.isActive) throw new UnauthorizedError('Your account is unavailable. Please contact Support.');
+        return { user };
     }
+    if (user?.isAiCompanion) throw new BadRequestError('This phone number is unavailable');
+    const previous = await PendingSignup.findOneAndUpdate(
+        { phoneNumber: normalizedPhone },
+        { $set: { lastVerifiedAt: new Date() } },
+        { upsert: true, new: false }
+    );
+    return {
+        onboardingRequired: true,
+        returningSignup: !!previous,
+        phoneNumber: normalizedPhone,
+        onboardingToken: jwt.sign({ phoneNumber: normalizedPhone, purpose: 'onboarding' }, jwtSecret, { expiresIn: '30m' })
+    };
+};
 
-    // MOCK OTP / BYPASS: Allow 123456 for development testing
-    const isBypass = otpCode === '123456';
+export const verifySignupOtp = verifyLoginOtp;
 
-    if (!isBypass) {
-        if (otpRecord.otp !== otpCode) {
-            throw new BadRequestError('Invalid OTP');
-        }
+export const completeSignup = async (onboardingToken, userData, io = null) => {
+    let decoded;
+    try { decoded = jwt.verify(onboardingToken, jwtSecret); }
+    catch { throw new UnauthorizedError('Please verify your phone number again.'); }
+    if (decoded.purpose !== 'onboarding' || !decoded.phoneNumber) {
+        throw new UnauthorizedError('Please verify your phone number again.');
     }
-
-    const userData = otpRecord.signupData;
-    if (!userData) {
-        throw new BadRequestError('Session expired. Please sign up again.');
-    }
-
-    const { role, name, age, aadhaarCardUrl, location, bio, interests, photos, referralCode } = userData;
+    const normalizedPhone = decoded.phoneNumber;
+    const { role, aadhaarCardUrl, location, bio, interests, photos, referralCode, dateOfBirth } = userData;
+    const { name, age } = validateSignupDetails(userData);
+    const existingUser = await User.findOne({ phoneNumber: normalizedPhone });
+    if (existingUser && !existingUser.isDeleted) throw new BadRequestError('Account already exists. Please login.');
 
     // Normalize referral code if provided
     const normalizedReferralCode = normalizeReferralCode(referralCode);
@@ -207,7 +112,6 @@ export const verifySignupOtp = async (phoneNumber, otpCode, io = null) => {
 
     // Remove from DeletedAccount collection if re-registering with same phone number
     const DeletedAccount = (await import('../../models/DeletedAccount.js')).default;
-    await DeletedAccount.deleteOne({ phoneNumber: normalizedPhone });
 
     // CRITICAL: Auto-translate name and bio for caching (cost optimization)
     // This translates once on signup and caches both languages in DB
@@ -216,14 +120,17 @@ export const verifySignupOtp = async (phoneNumber, otpCode, io = null) => {
 
     // Build user object with cached translations
     const userPayload = {
-        phoneNumber,
+        phoneNumber: normalizedPhone,
         role,
+        signupCompletedAt: new Date(),
+        legalAcceptance: { acceptedAt: new Date(), termsVersion: '2026-09-16', privacyVersion: '2026-09-16' },
         genderPreference: role === 'male' ? 'female' : 'male', // Logic: Male -> Female, Female -> Male
         profile: {
             name: translatedProfile.name,
             name_en: translatedProfile.name_en,
             name_hi: translatedProfile.name_hi,
             age,
+            dateOfBirth,
             location: {
                 city: location || '', // Basic string for now until full geo implementation
                 // Default coordinates will be [0,0] from schema
@@ -256,14 +163,34 @@ export const verifySignupOtp = async (phoneNumber, otpCode, io = null) => {
         userPayload.isVerified = true;
     }
 
+    if (role === 'male') {
+        userPayload.approvalStatus = 'approved';
+        userPayload.coinBalance = DAILY_REWARD_AMOUNT;
+        userPayload.lastDailyRewardDate = new Date();
+    }
+
     // Create user with session for transaction atomicity
     const session = await mongoose.startSession();
     session.startTransaction();
 
     let newUser;
     try {
+        // Keep incomplete signups separate from active accounts. Consume the pending
+        // record in the same transaction as account creation and the welcome reward.
+        const pending = await PendingSignup.findOneAndDelete({ phoneNumber: normalizedPhone }, { session });
+        if (!pending) throw new BadRequestError('Please verify your phone number again.');
+        if (existingUser?.isDeleted) await User.deleteOne({ _id: existingUser._id }, { session });
+        await DeletedAccount.deleteOne({ phoneNumber: normalizedPhone }, { session });
         newUser = await User.create([userPayload], { session });
         newUser = newUser[0];
+        if (role === 'male') {
+            await Transaction.create([{
+                userId: newUser._id, type: 'bonus', direction: 'credit',
+                amountCoins: DAILY_REWARD_AMOUNT, balanceBefore: 0,
+                balanceAfter: DAILY_REWARD_AMOUNT, status: 'completed',
+                description: 'Welcome bonus (first daily reward)'
+            }], { session });
+        }
 
         // Track the referral relationship. The coin reward is paid out later,
         // once this new user completes their first coin recharge (see
@@ -312,11 +239,8 @@ export const verifySignupOtp = async (phoneNumber, otpCode, io = null) => {
         await session.abortTransaction();
         throw error;
     } finally {
-        session.endSession();
+        await session.endSession();
     }
-
-    // Clear OTP
-    await Otp.deleteOne({ _id: otpRecord._id });
 
     return newUser;
 };

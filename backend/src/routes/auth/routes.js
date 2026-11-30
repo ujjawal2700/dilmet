@@ -12,5 +12,6 @@ router.post('/login-request', authController.requestLoginOtp);
 router.post('/login-verify', authController.verifyLoginOtp);
 router.post('/signup-request', authController.requestSignupOtp);
 router.post('/signup-verify', authController.verifySignupOtp);
+router.post('/signup-complete', authController.completeSignup);
 
 export default router;

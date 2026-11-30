@@ -130,10 +130,10 @@ export const LoginPage = () => {
         <div className="glass-card rounded-[2rem] sm:rounded-[3rem] p-5 sm:p-8 w-full border-t border-white/60">
           <div className="text-center mb-6">
             <h2 className="text-2xl font-bold text-gray-800">
-              {t("Welcome Back")}
+              {t("Welcome")}
             </h2>
             <p className="text-gray-500 font-medium text-sm">
-              {t("Login to continue your journey")}
+              {t("Enter your phone number to log in or sign up")}
             </p>
           </div>
 
@@ -231,17 +231,7 @@ export const LoginPage = () => {
             </button>
           </form>
 
-          {/* Signup Link */}
-          <div className="mt-8 text-center">
-            <p className="text-gray-500 text-sm font-medium">
-              {t("Do not have an account?")}{" "}
-              <button
-                onClick={() => navigate("/signup")}
-                className="text-pink-600 font-black hover:text-pink-700 underline underline-offset-4 decoration-pink-300 hover:decoration-pink-500 transition-all">
-                {t("Sign Up")}
-              </button>
-            </p>
-          </div>
+
         </div>
       </div>
     </div>

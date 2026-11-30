@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { MaterialSymbol } from "../../../shared/components/MaterialSymbol";
-import { requestSignupOtp } from "../services/auth.service";
+import { loginWithOtp } from "../services/auth.service";
 import { useAuth } from "../../../core/context/AuthContext";
 import { useTranslation } from "../../../core/hooks/useTranslation";
 import {
@@ -15,7 +15,6 @@ import { API_URL } from "../../../core/api/apiUrl";
 interface LocationState {
   mode: "login" | "signup";
   phoneNumber: string;
-  signupData?: any; // Full payload for signup resend
 }
 
 export const OtpVerificationPage = () => {
@@ -77,21 +76,7 @@ export const OtpVerificationPage = () => {
     setIsLoading(true);
     setError(null);
     try {
-      if (state.mode === "login") {
-        await axios.post(`${API_URL}/auth/login-request`, {
-          phoneNumber: state.phoneNumber,
-        });
-      } else {
-        if (state.signupData) {
-          await requestSignupOtp(state.signupData);
-        } else {
-          console.warn(
-            "Resend not available for signup without persistent data.",
-          );
-          setError("Please go back and try signing up again to resend OTP.");
-          return;
-        }
-      }
+      await loginWithOtp(state.phoneNumber);
 
       setTimer(60);
     } catch (err: any) {
@@ -110,13 +95,7 @@ export const OtpVerificationPage = () => {
     setError(null);
 
     try {
-      // OTP BYPASS (123456) - Active for development
-      // Current validation logic is maintained in the backend
-
-      const endpoint =
-        state.mode === "login"
-          ? `${API_URL}/auth/login-verify`
-          : `${API_URL}/auth/signup-verify`;
+      const endpoint = `${API_URL}/auth/login-verify`;
 
       const payload = {
         phoneNumber: state.phoneNumber,
@@ -124,6 +103,11 @@ export const OtpVerificationPage = () => {
       };
 
       const response = await axios.post(endpoint, payload);
+
+      if (response.data.data?.onboardingRequired) {
+        navigate("/signup", { state: response.data.data, replace: true });
+        return;
+      }
 
       if (response.data.token && response.data.data.user) {
         // CRITICAL: Clear all old user data from localStorage before login

@@ -70,6 +70,10 @@ export const protect = async (req, res, next) => {
       return next(new UnauthorizedError('Invalid token. Please log in again.'));
     }
 
+    if (decoded.purpose === 'onboarding' || !decoded.id) {
+      return next(new UnauthorizedError('Complete signup to access your account.'));
+    }
+
     // Use cached user lookup (KEY OPTIMIZATION)
     const user = await getCachedUser(decoded.id);
 

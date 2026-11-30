@@ -23,16 +23,11 @@ export const requestLoginOtp = async (req, res, next) => {
 export const verifyLoginOtp = async (req, res, next) => {
     try {
         const { phoneNumber, otp } = req.body;
-        const user = await authService.verifyLoginOtp(phoneNumber, otp);
-        const token = authService.generateToken(user._id, user.role);
-
+        const result = await authService.verifyLoginOtp(phoneNumber, otp);
+        if (result.onboardingRequired) return res.status(200).json({ status: 'success', data: result });
+        const { user } = result;
         user.password = undefined;
-
-        res.status(200).json({
-            status: 'success',
-            token,
-            data: { user }
-        });
+        res.status(200).json({ status: 'success', token: authService.generateToken(user._id, user.role), data: { user } });
     } catch (error) {
         next(error);
     }
@@ -52,21 +47,12 @@ export const requestSignupOtp = async (req, res, next) => {
     }
 };
 
-export const verifySignupOtp = async (req, res, next) => {
+export const verifySignupOtp = verifyLoginOtp;
+
+export const completeSignup = async (req, res, next) => {
     try {
-        const { phoneNumber, otp } = req.body;
-        const io = req.app.get('io');
-        const newUser = await authService.verifySignupOtp(phoneNumber, otp, io);
-        const token = authService.generateToken(newUser._id, newUser.role);
-
-        newUser.password = undefined;
-
-        res.status(201).json({
-            status: 'success',
-            token,
-            data: { user: newUser }
-        });
-    } catch (error) {
-        next(error);
-    }
+        const token = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
+        const user = await authService.completeSignup(token, req.body, req.app.get('io'));
+        res.status(201).json({ status: 'success', token: authService.generateToken(user._id, user.role), data: { user } });
+    } catch (error) { next(error); }
 };

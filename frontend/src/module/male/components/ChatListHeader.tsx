@@ -1,9 +1,6 @@
 import { useTranslation } from '../../../core/hooks/useTranslation';
 
-interface ChatListHeaderProps {
-}
-
-export const ChatListHeader = ({ }: ChatListHeaderProps) => {
+export const ChatListHeader = () => {
   const { t } = useTranslation();
 
   return (
