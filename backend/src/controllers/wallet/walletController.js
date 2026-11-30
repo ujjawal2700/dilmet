@@ -411,12 +411,14 @@ export const getEarningsSummary = async (req, res, next) => {
  */
 export const getMyBalance = async (req, res, next) => {
     try {
-        // req.user is already populated by auth middleware (cached)
+        // Authentication may be cached, but the wallet must reflect committed debits.
+        const user = await User.findById(req.user.id).select('coinBalance memberTier').lean();
+        if (!user) throw new NotFoundError('User not found');
         res.status(200).json({
             status: 'success',
             data: {
-                balance: req.user.coinBalance || 0,
-                memberTier: req.user.memberTier || 'basic'
+                balance: user.coinBalance || 0,
+                memberTier: user.memberTier || 'basic'
             }
         });
     } catch (error) {

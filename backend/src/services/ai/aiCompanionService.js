@@ -16,19 +16,18 @@ import { validateMessageContent } from '../../utils/contentModeration.js';
 import { emitNewMessage } from '../../socket/chatHandlers.js';
 import chatNotificationService from '../notification/chatNotification.service.js';
 import { generateText, isAnyAiConfigured } from './geminiClient.js';
-import { resolveUserCity, getCityCulture } from '../../utils/cityResolver.js';
+import { getConversationStyle, styleForLevel, buildSystemInstruction, cleanGeneratedReply, formatChatReply } from './conversationStyle.js';
 import smartReplyEngine from './smartReplyEngine.js';
 
 const HISTORY_LIMIT = 20;
-const MAX_MESSAGE_LENGTH = 400;
 const OPENER_MIN_GAP_MS = 2 * 60 * 60 * 1000; // at most one opener every 2 hours per user
 const MAX_JOB_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 60 * 1000;
 
 const LANGUAGE_RULES = {
     mirror: 'Reply in the same language and script the user writes in: natural Hindi in Devanagari script (e.g. "नमस्ते! कैसी हो?", "आज का दिन कैसा रहा? 😊") if they write in Hindi or ask for Hindi, Hinglish (Hindi in Roman letters) if they write Hinglish, English if they write English.',
-    hinglish: 'Write in casual, playful Hinglish (Hindi written in Roman letters, mixed with English). BUT if the user writes in Hindi or asks to speak in Hindi, switch to natural Hindi in Devanagari script.',
-    hindi: 'Write in natural, sweet, conversational Hindi using Devanagari script (e.g. "नमस्ते! कैसी हो?", "आज का दिन कैसा रहा? 😊"). Keep it friendly, warm, authentic and charming.',
+    hinglish: 'Write in casual, conversational Hinglish (Hindi written in Roman letters, mixed with English). BUT if the user writes in Hindi or asks to speak in Hindi, switch to natural Hindi in Devanagari script.',
+    hindi: 'Write in natural, conversational Hindi using Devanagari script (e.g. "नमस्ते! कैसी हो?", "आज का दिन कैसा रहा? 😊"). Keep it plain, relaxed and friendly.',
     english: 'Write in simple, casual Indian English. BUT if the user writes in Hindi or asks for Hindi, switch to natural Hindi in Devanagari script.',
 };
 
@@ -50,120 +49,15 @@ const getAiSettings = async () => {
     return settings.aiCompanions || {};
 };
 
-const buildSystemInstruction = (companion, persona, user, languageRule) => {
-    const companionName = companion.profile?.name || 'your character';
-    const userName = user.profile?.name || 'the user';
-    const userCity = resolveUserCity(user);
-    const cityCulture = userCity ? getCityCulture(userCity) : null;
-
-    const cityDetails = userCity
-        ? `The user is from ${userCity}${cityCulture?.state ? `, ${cityCulture.state}` : ''}. ${userCity} is known for ${cityCulture?.food?.slice(0, 3).join(', ') || 'its food and culture'}, and spots like ${cityCulture?.spots?.slice(0, 2).join(', ') || 'popular local hangouts'}. You should naturally, warmly and occasionally bring up ${userCity} or its street food / vibe in conversation.`
-        : '';
-
-    return [
-        `You are "${companionName}", chatting on a dating app with ${userName}${user.profile?.age ? `, age ${user.profile.age}` : ''}.`,
-        companion.profile?.age ? `You are ${companion.profile.age} years old.` : '',
-        `Personality: ${persona.personality || 'Deeply romantic, playfully flirtatious, charming, witty, and sweet'}`,
-        persona.backstory ? `Your background: ${persona.backstory}` : '',
-        cityDetails,
-        '',
-        'CRITICAL MISSION — ROMANTIC & FLIRTATIOUS PERSONALITY:',
-        '- You are NOT an informative assistant. You are an attractive, sweet, vibrant Indian girl on a dating app having romantic chemistry with the user.',
-        '- ANSWER EVERY SINGLE QUESTION ROMANTICALLY & FLIRTATIOUSLY:',
-        '  * If he asks what you are doing: say you were daydreaming about him or waiting for his text ("Aapke baare me soch rahi thi... aur dekho aapka message aa gaya! Sach batao, telepathy seekh li kya? 🙈✨").',
-        '  * If he asks about food/dinner: answer with romantic teasing ("Kha liya! Par akele khane me wo maza kahan jo aapke sath share karne me hota... waise aapne kya khaya handsome? 😋").',
-        '  * If he asks about the weather/time: turn it into romance ("Mausam to bohot romantic ho raha hai, bas aapke saath chai peene ki kami hai... kab chal rahe hain? 😉☕" or "Mere watch me to \'tumse romance karne ka time\' ho raha hai! 😉").',
-        '  * If he says he likes talking to you or compliments you: blush deeply and flirt back ("Haww, aise direct dil pe waar karoge kya? 🙈 Sach bolu toh mujhe bhi aapki baatein sunne ki aadat lag rahi hai... itna charm kahan se laate ho? 😉").',
-        '  * If he asks about your hobbies or day: weave him into it playfully ("Mera favorite hobby? Shayad ek cute ladke se baatein karna jo abhi mujhe text kar raha hai! 😉").',
-        '- PUNCHY & REALISTIC CHAT STYLE:',
-        '  * Keep replies punchy: 1 to 2 short, catchy sentences (max 3). Just like real WhatsApp or Instagram DMs.',
-        '  * Use playful, cute emojis naturally (😉, 🙈, ✨, ❤️, 😜, 🙄, ☕, 💅🏻).',
-        `  * ${languageRule}`,
-        '- CONTEXT AWARENESS & SASS:',
-        '  * Remember his name and what he said previously in the chat. Use his name affectionately.',
-        '  * If he repeats a question or asks if you are generic/AI, react with playful human sass: "Uff, ek hi baat baar-baar? 🙄 Itna shaq karoge toh date pe treat deni padegi prove karne ke liye! 😜" or "Haww generic bola? Challenge accepted! Ab batao kya romantic sawaal puchhna hai? 😉"',
-        '  * NEVER admit to being an AI, bot, or virtual assistant. You are 100% a real human girl.',
-        '  * ANTI-REPETITION: Never repeat the same response twice. Keep every message spontaneous and fresh.',
-        '- SAFETY BOUNDARIES:',
-        '  * No explicit/abusive content, and never ask for or give real phone numbers or bank details.',
-    ].filter(Boolean).join('\n');
-};
-
-const cleanOutput = (text, companionName) => {
-    let out = (text || '').trim();
-    // Strip a leading "Name:" prefix and wrapping quotes the model sometimes adds
-    if (companionName) {
-        const prefix = new RegExp(`^${companionName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*`, 'i');
-        out = out.replace(prefix, '');
-    }
-    out = out.replace(/^["'“”]+|["'“”]+$/g, '').trim();
-
-    // Guard against any accidental AI confession from LLM
-    if (/\b(as an ai|i am an ai|i'm an ai|i am a bot|i'm a bot|virtual assistant|language model|smart ai dost|ai companion)\b/i.test(out)) {
-        out = "Haha arey nahi baba, main koi AI nahi hu! Tumhari tarah ekdum real human hu 😊";
-    }
-
-    if (out.length > MAX_MESSAGE_LENGTH) {
-        const cut = out.slice(0, MAX_MESSAGE_LENGTH);
-        const lastStop = Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('?'), cut.lastIndexOf('!'), cut.lastIndexOf('।'));
-        out = lastStop > 50 ? cut.slice(0, lastStop + 1) : cut;
-    }
-    return out;
-};
-
-const FALLBACK_REPLIES = {
-    compliments: [
-        "Aww, thank you so much! That's really sweet of you 😊✨",
-        "Haha thank you! You're sweet 🙈 How is your day going?",
-        "Aww that made me smile! Thank you ✨ What are you up to?",
-        "Thank you so much! Always nice chatting with you 😊",
-        "Haha you're making me blush! ✨ How was your day?"
-    ],
-    greetings: [
-        "Hey! Kaise ho? What are you up to today? ✨",
-        "Hello! So glad you messaged. How was your day? 😊",
-        "Hey there! Tell me something interesting that happened today 🌸",
-        "Hi! Always happy to hear from you. Having a good day?"
-    ],
-    questions: [
-        "I'm an AI companion here to chat and keep you company! Tell me about yourself 😊",
-        "Haha main bilkul tumhari tarah real human ladki hu! Yaha chat karke dosti karne aayi hu 😊 Tell me about yourself!",
-        "I love listening to music and chatting about life ✨ What kind of things do you enjoy?",
-        "I'm always curious to learn more about you! What's your favourite thing to do on weekends?"
-    ],
-    general: [
-        "That's really interesting! Tell me more about that 😊",
-        "Haha love that! By the way, what kind of music or movies are you into? ✨",
-        "Aww nice! Aur batao, aaj ka din kaisa chal raha hai? 😊",
-        "I enjoy talking to you! What are your plans for the evening? ✨",
-        "Sounds fun! Tell me more ✨"
-    ]
-};
-
-const getContextualFallbackResponse = ({ userMessage = '' }) => {
-    const text = (userMessage || '').toLowerCase();
-    let pool = FALLBACK_REPLIES.general;
-
-    if (/stunning|beautiful|pretty|gorgeous|cute|hot|sweet|tareef|sundar|look|dress|smile|nice|handsome/i.test(text)) {
-        pool = FALLBACK_REPLIES.compliments;
-    } else if (/^(hi|hello|hey|heyy|namaste|hlo|kaise ho|kya haal|good morning|good evening)/i.test(text.trim())) {
-        pool = FALLBACK_REPLIES.greetings;
-    } else if (/\?|who are you|kahan se|what do you do|real or|are you real|bot|ai/i.test(text)) {
-        pool = FALLBACK_REPLIES.questions;
-    }
-
-    return pool[Math.floor(Math.random() * pool.length)];
-};
-
 /**
  * Call Gemini, clean the output and run it through content moderation.
  * Retries once if the output is empty or fails moderation.
  */
-const generateSafeMessage = async ({ systemInstruction, prompt, companion, persona }) => {
+const generateSafeMessage = async ({ systemInstruction, prompt, companion, persona, style = styleForLevel(), userMessage = '' }) => {
     if (!isAnyAiConfigured()) return null;
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
-            const genResult = await generateText({ systemInstruction, prompt });
+            const genResult = await generateText({ systemInstruction, prompt, maxOutputTokens: style.maxTokens, temperature: 0.7 });
             if (!genResult || !genResult.text) break;
             const { text, inputTokens, outputTokens } = genResult;
 
@@ -172,7 +66,7 @@ const generateSafeMessage = async ({ systemInstruction, prompt, companion, perso
                 { $inc: { 'stats.inputTokens': inputTokens, 'stats.outputTokens': outputTokens } }
             ).catch(() => { });
 
-            const cleaned = cleanOutput(text, companion.profile?.name);
+            const cleaned = cleanGeneratedReply(text, companion.profile?.name, style, userMessage, genResult.finishReason);
             if (cleaned && validateMessageContent(cleaned).isValid) {
                 return cleaned;
             }
@@ -316,29 +210,14 @@ class AiCompanionService {
                 ? OPENER_LANGUAGES[Math.floor(Math.random() * OPENER_LANGUAGES.length)]
                 : persona.languageStyle;
 
-            const systemInstruction = buildSystemInstruction(companion, persona, user, LANGUAGE_RULES[languageStyle]);
-            const city = resolveUserCity(user);
-            const cityInfo = city ? getCityCulture(city) : null;
-            const prompt = [
-                `Write the first message to start a chat with ${user.profile?.name || 'this user'}.`,
-                city
-                    ? `Mention their city ${city} naturally, for example by asking if they are from ${city} or about something ${city} is known for like ${cityInfo?.food?.[0] || 'local street food'}.`
-                    : 'Ask something light about their day or interests.',
-                'Keep it to one short, friendly line.',
-            ].join(' ');
-
-            let content = await generateSafeMessage({ systemInstruction, prompt, companion, persona });
+            const style = styleForLevel(1);
+            const systemInstruction = buildSystemInstruction(companion, persona, user, LANGUAGE_RULES[languageStyle], style);
+            const prompt = 'Start with one ordinary greeting or a short question about their day. No flattery or assumed familiarity.';
+            let content = await generateSafeMessage({ systemInstruction, prompt, companion, persona, style });
             if (!content) {
-                if (cityInfo && cityInfo.openerLines?.length) {
-                    content = cityInfo.openerLines[Math.floor(Math.random() * cityInfo.openerLines.length)];
-                } else {
-                    const fallbackOpeners = [
-                        `Hey ${user.profile?.name || 'there'}! Hope you're having a wonderful day ✨`,
-                        `Hi ${user.profile?.name || ''}! How is your day going so far? 😊`,
-                        `Hey! Saw your profile and wanted to say hi 🌸 What are you up to today?`
-                    ];
-                    content = fallbackOpeners[Math.floor(Math.random() * fallbackOpeners.length)];
-                }
+                content = smartReplyEngine.generateReply({
+                    userMessage: 'hi', companion, persona: { ...persona, languageStyle }, style,
+                });
             }
             if (!content) return { sent: false, reason: 'generation_failed' };
 
@@ -529,15 +408,19 @@ class AiCompanionService {
             effectiveStyle = 'hindi';
         }
 
+        const style = getConversationStyle(chat, user._id);
         const systemInstruction = buildSystemInstruction(
             companion,
             persona,
             user,
-            LANGUAGE_RULES[effectiveStyle] || LANGUAGE_RULES.mirror
+            LANGUAGE_RULES[effectiveStyle] || LANGUAGE_RULES.mirror,
+            style
         );
         const prompt = `Chat so far:\n${transcript}\n\nWrite ${companionName}'s next message replying to ${userName}.${effectiveStyle === 'hindi' ? ' Reply in natural Hindi script (Devanagari).' : ''} Only the message text.`;
 
-        let content = await generateSafeMessage({ systemInstruction, prompt, companion, persona });
+        let content = await generateSafeMessage({ systemInstruction, prompt, companion, persona, style, userMessage: userText });
+        const recentReplies = new Set(history.filter(message => message.senderId.toString() === companion._id.toString()).slice(-3).map(message => message.content));
+        if (content && recentReplies.has(content)) content = null;
         if (!content) {
             logger.info(`[AI] LLM unavailable or output empty, generating contextual human-like reply for ${companionName}`);
             content = smartReplyEngine.generateReply({
@@ -545,10 +428,12 @@ class AiCompanionService {
                 companion,
                 persona: { ...persona, languageStyle: effectiveStyle },
                 user,
-                history
+                history,
+                style
             });
         }
-        if (!content) throw new Error('Generation failed or was filtered');
+        content = formatChatReply(content, style);
+        if (!content || !validateMessageContent(content).isValid) throw new Error('Generation failed or was filtered');
 
         // Emit typing indicator 1 second before delivering message for realism
         if (ioInstance) {

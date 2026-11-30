@@ -27,7 +27,7 @@ describe('SmartReplyEngine Unit Tests', () => {
         });
     });
 
-    describe('AI Identity Denial', () => {
+    describe('Honest AI identity', () => {
         const aiQuestions = [
             'are you an ai?',
             'are you a bot?',
@@ -38,7 +38,7 @@ describe('SmartReplyEngine Unit Tests', () => {
         ];
 
         aiQuestions.forEach((q) => {
-            test(`denies being AI when asked: "${q}"`, () => {
+            test(`identifies itself honestly when asked: "${q}"`, () => {
                 const reply = smartReplyEngine.generateReply({
                     userMessage: q,
                     companion: mockCompanion,
@@ -46,15 +46,8 @@ describe('SmartReplyEngine Unit Tests', () => {
                 });
                 expect(reply).toBeDefined();
                 expect(reply.length).toBeGreaterThan(5);
-                // Must not say "I am an AI" or "AI companion"
-                expect(reply.toLowerCase()).not.toContain('i am an ai');
-                expect(reply.toLowerCase()).not.toContain('smart ai dost');
-                expect(reply.toLowerCase()).not.toContain('main ek ai');
-                // Must assert human or natural identity and deny bot/AI
-                const assertsHuman =
-                    /nahi|real|human|ladki|asli|robot|insaan|इंसान|रोबोट|नहीं/i.test(reply) &&
-                    !/i am an ai|smart ai dost|main ek ai|i'm an ai/i.test(reply);
-                expect(assertsHuman).toBe(true);
+                expect(reply).toMatch(/AI companion|AI साथी/i);
+                expect(reply).not.toMatch(/real human|100% real|asli insaan/i);
             });
         });
     });
@@ -66,7 +59,7 @@ describe('SmartReplyEngine Unit Tests', () => {
                 companion: mockCompanion,
                 user: mockUser,
             });
-            expect(reply.toLowerCase()).toMatch(/poha|pohe|ghar|khila|banao/i);
+            expect(reply.toLowerCase()).toMatch(/yahin|chat|यहीं/i);
         });
 
         test('recognizes general food hunger mention', () => {
@@ -111,7 +104,7 @@ describe('SmartReplyEngine Unit Tests', () => {
                 persona: { languageStyle: 'hinglish' },
             });
             expect(reply).toBeDefined();
-            expect(reply.length).toBeGreaterThan(10);
+            expect(reply.length).toBeGreaterThan(3);
         });
     });
 

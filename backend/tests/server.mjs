@@ -13,7 +13,8 @@ process.chdir(directory);
 Object.assign(process.env, {
     NODE_ENV: 'test', JWT_SECRET: 'hetnaz-local-tests-only', FRONTEND_URL: 'http://127.0.0.1:4174',
     CLOUDINARY_CLOUD_NAME: 'test', CLOUDINARY_API_KEY: 'test', CLOUDINARY_API_SECRET: 'test',
-    FIREBASE_SERVICE_ACCOUNT_PATH: '', SMS_HUB_API_KEY: '',
+    FIREBASE_SERVICE_ACCOUNT_PATH: '', FIREBASE_SERVICE_ACCOUNT: '', SMS_HUB_API_KEY: '',
+    OPENAI_API_KEY: '', GROQ_API_KEY: '', GEMINI_API_KEY: '',
 });
 const portProbe = net.createServer();
 portProbe.listen(0, '127.0.0.1');
@@ -71,6 +72,13 @@ try {
         await User.create({ phoneNumber, role, approvalStatus: 'approved', isVerified: true, coinBalance: 1000,
             profile: { name: `Test ${role}`, age: 26, dateOfBirth: '2000-01-01', location: { city: 'Mumbai', coordinates: { type: 'Point', coordinates: [72.8777, 19.076] } } } });
     }
+    const { default: AiPersona } = await import('../src/models/AiPersona.js');
+    const companion = await User.create({
+        phoneNumber: '919000000004', role: 'female', isAiCompanion: true,
+        approvalStatus: 'approved', isVerified: true,
+        profile: { name: 'Test AI', age: 26 },
+    });
+    await AiPersona.create({ userId: companion._id, languageStyle: 'english', replyDelayMinSeconds: 0, replyDelayMaxSeconds: 0 });
     // Loopback-only fixture inspection endpoints, never mounted by app.js/server.js.
     testApp.get('/__test/otp/:phone', async (req, res) => {
         const otp = await Otp.findOne({ phoneNumber: req.params.phone, type: 'login' });
@@ -79,7 +87,7 @@ try {
     testApp.get('/__test/state/:phone', async (req, res) => {
         const user = await User.findOne({ phoneNumber: req.params.phone }).select('+legalConsent').lean();
         const pending = await PendingSignup.exists({ phoneNumber: req.params.phone });
-        res.json({ user, pending: !!pending, bonuses: user ? await Transaction.countDocuments({ userId: user._id, type: 'bonus' }) : 0 });
+        res.json({ user, pending: !!pending, messageDebits: user ? await Transaction.find({ userId: user._id, type: 'message_spent' }).lean() : [], bonuses: user ? await Transaction.countDocuments({ userId: user._id, type: 'bonus' }) : 0 });
     });
     testApp.use(app);
     server = http.createServer(testApp);
@@ -88,6 +96,8 @@ try {
     io = new Server(server, { cors: { origin: 'http://127.0.0.1:4174', credentials: true } });
     setupSocketIO(io);
     app.set('io', io);
+    const { default: aiService } = await import('../src/services/ai/aiCompanionService.js');
+    aiService.setIO(io);
     server.listen(Number(process.env.TEST_API_PORT || 5107), '127.0.0.1');
     await once(server, 'listening');
     console.log(`TEST_API_READY http://127.0.0.1:${server.address().port}`);

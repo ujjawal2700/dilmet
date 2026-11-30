@@ -20,6 +20,7 @@ import earningBatchService from '../../services/wallet/earningBatchService.js';
 import taskService from '../../services/task/taskService.js';
 import { validateMessageContent } from '../../utils/contentModeration.js';
 import aiCompanionService from '../../services/ai/aiCompanionService.js';
+import { invalidateUserCache } from '../../middleware/auth.js';
 
 // Counts words in a message (whitespace-separated, ignoring empty tokens)
 export const countWords = (text) => {
@@ -178,6 +179,7 @@ export const sendMessage = async (req, res, next) => {
                 // If null, it means condition (balance >= cost) failed
                 throw new BadRequestError('Insufficient coin balance');
             }
+            invalidateUserCache(senderId);
 
             // ⚠️ Low Balance Warning (Fire-and-Forget)
             if (updatedSender.coinBalance < 50 && updatedSender.coinBalance > 0) {
@@ -424,6 +426,7 @@ export const sendHiMessage = async (req, res, next) => {
         if (!updatedSender) {
             throw new BadRequestError('Insufficient coin balance for Hi message');
         }
+        invalidateUserCache(senderId);
 
         // ⚠️ Low Balance Warning (Fire-and-Forget)
         if (updatedSender.coinBalance < 50 && updatedSender.coinBalance > 0) {
@@ -652,6 +655,7 @@ export const sendGift = async (req, res, next) => {
         if (!updatedSender) {
             throw new BadRequestError('Insufficient coin balance for gifts');
         }
+        invalidateUserCache(senderId);
 
         // ⚠️ Low Balance Warning (Fire-and-Forget)
         if (updatedSender.coinBalance < 50 && updatedSender.coinBalance > 0) {

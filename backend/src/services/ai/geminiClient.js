@@ -37,7 +37,7 @@ const getGeminiClient = () => {
 /**
  * Call Groq API (OpenAI compatible) if GROQ_API_KEY is available
  */
-const callGroq = async ({ systemInstruction, prompt, temperature }) => {
+const callGroq = async ({ systemInstruction, prompt, temperature, maxOutputTokens }) => {
     if (!isGroqConfigured()) return null;
     try {
         const response = await axios.post(
@@ -49,7 +49,7 @@ const callGroq = async ({ systemInstruction, prompt, temperature }) => {
                     { role: 'user', content: prompt }
                 ],
                 temperature: temperature || 0.8,
-                max_tokens: 500,
+                max_tokens: maxOutputTokens,
             },
             {
                 headers: {
@@ -65,6 +65,7 @@ const callGroq = async ({ systemInstruction, prompt, temperature }) => {
                 text,
                 inputTokens: response.data?.usage?.prompt_tokens || 0,
                 outputTokens: response.data?.usage?.completion_tokens || 0,
+                finishReason: response.data?.choices?.[0]?.finish_reason,
             };
         }
     } catch (err) {
@@ -76,7 +77,7 @@ const callGroq = async ({ systemInstruction, prompt, temperature }) => {
 /**
  * Call OpenAI API if OPENAI_API_KEY is available
  */
-const callOpenAi = async ({ systemInstruction, prompt, temperature }) => {
+const callOpenAi = async ({ systemInstruction, prompt, temperature, maxOutputTokens }) => {
     if (!isOpenAiConfigured()) return null;
     try {
         const response = await axios.post(
@@ -88,7 +89,7 @@ const callOpenAi = async ({ systemInstruction, prompt, temperature }) => {
                     { role: 'user', content: prompt }
                 ],
                 temperature: temperature || 0.8,
-                max_tokens: 500,
+                max_tokens: maxOutputTokens,
             },
             {
                 headers: {
@@ -104,6 +105,7 @@ const callOpenAi = async ({ systemInstruction, prompt, temperature }) => {
                 text,
                 inputTokens: response.data?.usage?.prompt_tokens || 0,
                 outputTokens: response.data?.usage?.completion_tokens || 0,
+                finishReason: response.data?.choices?.[0]?.finish_reason,
             };
         }
     } catch (err) {
@@ -120,10 +122,10 @@ const callOpenAi = async ({ systemInstruction, prompt, temperature }) => {
  * @param {number} [params.temperature]
  * @returns {Promise<{ text: string, inputTokens: number, outputTokens: number } | null>}
  */
-export const generateText = async ({ systemInstruction, prompt, temperature = 0.9 }) => {
+export const generateText = async ({ systemInstruction, prompt, temperature = 0.7, maxOutputTokens = 160 }) => {
     // 1. Try Groq if configured (lightning fast)
     if (isGroqConfigured()) {
-        const groqRes = await callGroq({ systemInstruction, prompt, temperature });
+        const groqRes = await callGroq({ systemInstruction, prompt, temperature, maxOutputTokens });
         if (groqRes && groqRes.text) return groqRes;
     }
 
@@ -139,7 +141,8 @@ export const generateText = async ({ systemInstruction, prompt, temperature = 0.
                         config: {
                             systemInstruction,
                             temperature,
-                            maxOutputTokens: 1024,
+                            // Give Gemini room to finish; final chat length is enforced separately.
+                            maxOutputTokens: Math.max(1024, maxOutputTokens),
                             httpOptions: { timeout: REQUEST_TIMEOUT_MS },
                         },
                     });
@@ -152,6 +155,7 @@ export const generateText = async ({ systemInstruction, prompt, temperature = 0.
                             text,
                             inputTokens: usage.promptTokenCount || 0,
                             outputTokens: usage.candidatesTokenCount || 0,
+                            finishReason: response.candidates?.[0]?.finishReason,
                         };
                     }
                 } catch (err) {
@@ -168,7 +172,7 @@ export const generateText = async ({ systemInstruction, prompt, temperature = 0.
 
     // 3. Try OpenAI if configured
     if (isOpenAiConfigured()) {
-        const openAiRes = await callOpenAi({ systemInstruction, prompt, temperature });
+        const openAiRes = await callOpenAi({ systemInstruction, prompt, temperature, maxOutputTokens });
         if (openAiRes && openAiRes.text) return openAiRes;
     }
 
